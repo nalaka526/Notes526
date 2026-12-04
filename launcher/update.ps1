@@ -1,11 +1,11 @@
 <#
-  Updates Note526 in place from a new release, without touching your notes (data\).
+  Updates Notes526 in place from a new release, without touching your notes (data\).
 
   -Source   A .zip file, an unpacked folder, or an https:// URL to a .zip
   -Sha256   Optional. Expected SHA-256 of the zip (recommended for downloads)
   -Force    Allow installing an older or equal version
 
-  Steps: unpack to a temp folder -> check it's really Note526 -> back up the current
+  Steps: unpack to a temp folder -> check it's really Notes526 -> back up the current
   code to .previous\ -> replace the code (data\ is never touched) -> tell you to restart.
   Undo with launcher\rollback.ps1.
 #>
@@ -59,7 +59,7 @@ try {
         Where-Object { $_.FullName -notmatch '\\node_modules\\' } |
         Where-Object { (Get-Content $_.FullName -Raw | ConvertFrom-Json).name -eq $appName } |
         Select-Object -First 1
-    if (-not $pkgFile) { Fail "That doesn't look like a Note526 release (no package.json named '$appName')." }
+    if (-not $pkgFile) { Fail "That doesn't look like a Notes526 release (no package.json named '$appName')." }
     $newRoot = $pkgFile.DirectoryName
     if (-not (Test-Path (Join-Path $newRoot 'server.js'))) { Fail 'Release is missing server.js.' }
 
@@ -95,7 +95,7 @@ try {
     }
 
     Write-Host ''
-    Write-Host "  Updated Note526 $curVersion -> $($new.version)." -ForegroundColor Green
+    Write-Host "  Updated Notes526 $curVersion -> $($new.version)." -ForegroundColor Green
     Write-Host '  Your notes in data\ were not touched.'
     Write-Host "  If the app is open, click 'Restart now' in the banner (or restart it from the launch page)."
     Write-Host '  To undo: launcher\rollback.ps1'

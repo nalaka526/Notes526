@@ -121,7 +121,7 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
     } catch (e) {
       lock();
       if (e.message === 'SCHEMA_TOO_NEW') {
-        throw new HttpError(409, `This vault was saved by a newer version of Note526 (data format ${e.schema}). Update the app to open it.`);
+        throw new HttpError(409, `This vault was saved by a newer version of Notes526 (data format ${e.schema}). Update the app to open it.`);
       }
       throw e;
     }
@@ -151,7 +151,7 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
       return { ok: true };
     }],
 
-    // Stop request from the launch page's helper script (launcher/start-server.ps1 -Url note526://stop).
+    // Stop request from the launch page's helper script (launcher/start-server.ps1 -Url notes526://stop).
     // It proves it runs on this computer by sending the token the server wrote to data/.control at start.
     ['POST', /^\/api\/control\/stop$/, (req) => {
       const given = Buffer.from(String(req.headers['x-vault-control'] || ''));
@@ -386,7 +386,7 @@ if (require.main === module) {
         windowsHide: true,
       });
       child.unref();
-      console.log(`  Restarted in the background (pid ${child.pid}). Stop it from Settings → Stop Note526.`);
+      console.log(`  Restarted in the background (pid ${child.pid}). Stop it from Settings → Stop Notes526.`);
       process.exit(0);
     });
     server.closeAllConnections?.();
@@ -414,7 +414,7 @@ if (require.main === module) {
     if (err.code === 'EADDRINUSE') {
       // After a restart the old process may need a moment to release the port.
       if (isRestart && attempts++ < 40) { setTimeout(() => server.listen(port, host), 250); return; }
-      console.log(`\n  Note526 is already running on port ${port}.\n`);
+      console.log(`\n  Notes526 is already running on port ${port}.\n`);
       process.exit(0);
     }
     throw err;

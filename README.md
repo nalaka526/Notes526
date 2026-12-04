@@ -1,4 +1,4 @@
-# Note526
+# Notes526
 
 A local, password-protected notes app for keeping records per project. Everything stays in this folder, and the data is encrypted at rest.
 
@@ -10,20 +10,20 @@ You need **Windows 10 or 11** and **[Node.js](https://nodejs.org) 18 or later**.
 
 Pick one of these:
 
-- **Release zip (recommended):** on the [Releases page](https://github.com/nalaka526/Note526/releases), download `Note526-<version>.zip` from the latest release.
+- **Release zip (recommended):** on the [Releases page](https://github.com/nalaka526/Note526/releases), download `Notes526-<version>.zip` from the latest release.
 - **Source zip:** on the [repository page](https://github.com/nalaka526/Note526), click **Code → Download ZIP**.
-- **Git:** `git clone https://github.com/nalaka526/Note526.git "Note526"`
+- **Git:** `git clone https://github.com/nalaka526/Note526.git "Notes526"`
 
-If you downloaded a zip, extract it into the folder you want to run the app from, for example `C:\Apps\Note526`. Choose the final location now: the launcher is tied to the folder, so if you move it later, run the installer again.
+If you downloaded a zip, extract it into the folder you want to run the app from, for example `C:\Apps\Notes526`. Choose the final location now: the launcher is tied to the folder, so if you move it later, run the installer again.
 
 ### 2. Run the installer
 
-Double-click **`Install Note526.cmd`** in that folder. It:
+Double-click **`Install Notes526.cmd`** in that folder. It:
 
 1. checks for Node.js 18+, and offers to install the LTS version with `winget` if it's missing
 2. removes Windows' "downloaded from the internet" block from the app's files
-3. registers the `note526://` link that the Start and Stop buttons on the launch page use
-4. offers to add a **Note526** shortcut to your desktop
+3. registers the `notes526://` link that the Start and Stop buttons on the launch page use
+4. offers to add a **Notes526** shortcut to your desktop
 5. offers to open the app
 
 It needs no admin rights, changes settings for your Windows user only, and never touches `data\`. It's safe to run again.
@@ -38,7 +38,7 @@ Other options: `-NoShortcut`, `-NoLauncher`, `-NoStart`.
 
 ### 3. First start
 
-Open **`Note526.html`** (or the desktop shortcut) and press **Start Note526**. The first time, the browser asks whether to open the Note526 link; tick "always allow".
+Open **`Notes526.html`** (or the desktop shortcut) and press **Start Notes526**. The first time, the browser asks whether to open the Notes526 link; tick "always allow".
 
 Choose a password. You then get a **recovery code**, shown only once: store it somewhere safe outside the computer.
 
@@ -52,11 +52,11 @@ Run `launcher\uninstall.ps1`. It removes the launcher link and the desktop short
 
 ## Run
 
-**Easiest:** open **`Note526.html`** and press **Start Note526**. The server starts in the background and the page goes into the app.
+**Easiest:** open **`Notes526.html`** and press **Start Notes526**. The server starts in the background and the page goes into the app.
 
-The installer sets up the launcher. You can also do this step on its own by double-clicking **`Setup Launcher.cmd`**. It registers a `note526://` link for your Windows user, which is what the Start button uses. It needs no admin rights and writes only to `HKCU\Software\Classes\note526`. Run it again if you move the folder. To undo it, run `launcher\remove-launcher.ps1`. The first time you press Start, the browser asks whether to open the link; tick "always allow" to skip that prompt.
+The installer sets up the launcher. You can also do this step on its own by double-clicking **`Setup Launcher.cmd`**. It registers a `notes526://` link for your Windows user, which is what the Start button uses. It needs no admin rights and writes only to `HKCU\Software\Classes\notes526`. Run it again if you move the folder. To undo it, run `launcher\remove-launcher.ps1`. The first time you press Start, the browser asks whether to open the link; tick "always allow" to skip that prompt.
 
-To stop the background server, press **Stop Note526** on the launch page, or go to **Settings → App → Stop Note526** in the app. If Stop on the launch page does nothing, double-click `Setup Launcher.cmd` once more to refresh the launcher link.
+To stop the background server, press **Stop Notes526** on the launch page, or go to **Settings → App → Stop Notes526** in the app. If Stop on the launch page does nothing, double-click `Setup Launcher.cmd` once more to refresh the launcher link.
 
 **Or from a terminal:**
 
@@ -86,10 +86,10 @@ Requires Node.js 18 or later. There are no dependencies to install.
 
 ## Updating to a new version
 
-**Coming from Vault Notes** (the app's earlier name): update as below, then run **`Install Note526.cmd`** once. It registers the new `note526://` link for the Start and Stop buttons, removes the old launch page and shortcut, and offers a new **Note526** shortcut. Your notes and password are unchanged.
+**Coming from Note526 or Vault Notes** (the app's earlier names): update as below, then run **`Install Notes526.cmd`** once. It registers the new `notes526://` link for the Start and Stop buttons, removes the old launch page and shortcut, and offers a new **Notes526** shortcut. Your notes and password are unchanged.
 
-1. Double-click **`Update Note526.cmd`** and paste the path to the new release: a `.zip`, an unpacked folder, or an `https://` link to a zip. For a download you can check the file hasn't been altered with `launcher\update.ps1 -Source <url> -Sha256 <hash>`.
-   The updater checks it really is Note526 and that the version is newer. It backs up the current code to `.previous\`, then replaces the code. **`data\` is never touched.**
+1. Double-click **`Update Notes526.cmd`** and paste the path to the new release: a `.zip`, an unpacked folder, or an `https://` link to a zip. For a download you can check the file hasn't been altered with `launcher\update.ps1 -Source <url> -Sha256 <hash>`.
+   The updater checks it really is Notes526 and that the version is newer. It backs up the current code to `.previous\`, then replaces the code. **`data\` is never touched.**
 2. If the app is open, a banner appears: click **Restart now**. The server restarts, the page reloads, and you unlock again.
    Any other open tabs pick up the new page files by themselves, unless you're in the middle of an edit; then they show a **Reload** button.
 3. If the new version changes how notes are stored, your vault is upgraded the first time you unlock it. An encrypted copy of the old file is kept as `data\vault-schemaN-<date>.bak`.
@@ -110,7 +110,7 @@ npm run release               # rebuild the current version
 npm run release -- --dry-run  # list what would go in the zip
 ```
 
-It updates the version in `package.json`, writes `releases\Note526-<version>.zip`, and prints the zip's SHA-256 along with the exact update command to run on the other copy. Only app files go in the zip. `data\`, `.previous\`, `releases\` and `.claude\` are never included.
+It updates the version in `package.json`, writes `releases\Notes526-<version>.zip`, and prints the zip's SHA-256 along with the exact update command to run on the other copy. Only app files go in the zip. `data\`, `.previous\`, `releases\` and `.claude\` are never included.
 
 If you change how data is stored, also bump `CURRENT_SCHEMA` in `lib/migrate.js` and add an upgrade step for the previous format.
 

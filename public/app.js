@@ -128,9 +128,9 @@
     const saveBtn = h('button', {
       type: 'button', class: 'btn btn-sm',
       onclick: () => {
-        const text = `Note526 recovery code\n\n${code}\n\nCreated ${new Date().toLocaleString()}.\nOn the unlock screen, choose "Recovery code" and enter it to set a new password.\nKeep it somewhere safe and private. Anyone with this code and your notes file can open your notes.\n`;
+        const text = `Notes526 recovery code\n\n${code}\n\nCreated ${new Date().toLocaleString()}.\nOn the unlock screen, choose "Recovery code" and enter it to set a new password.\nKeep it somewhere safe and private. Anyone with this code and your notes file can open your notes.\n`;
         const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-        const a = h('a', { href: url, download: 'Note526 recovery code.txt' });
+        const a = h('a', { href: url, download: 'Notes526 recovery code.txt' });
         document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       },
@@ -1086,7 +1086,7 @@
     document.body.replaceChildren(h('section', { class: 'auth' },
       h('div', { class: 'auth-card' },
         h('div', { class: 'auth-logo' }, icon('lock')),
-        h('h1', {}, 'Note526 stopped'),
+        h('h1', {}, 'Notes526 stopped'),
         h('p', { class: 'muted' }, 'The vault is locked and the server has shut down. You can close this tab.'))));
   }
 
@@ -1101,7 +1101,7 @@
       h('div', { class: 'about-hero' },
         h('div', { class: 'about-logo' }, icon('lock')),
         h('div', {},
-          h('div', { class: 'about-name' }, 'Note526'),
+          h('div', { class: 'about-name' }, 'Notes526'),
           h('div', { class: 'about-version' }, `Version ${st.version ?? '?'} · data format ${st.schema ?? '?'}`),
           h('p', { class: 'about-tag' }, 'Encrypted project notes, stored only on this computer.'))),
       h('h4', {}, 'How your notes are protected'),
@@ -1235,7 +1235,7 @@
     }).catch((err) => {
       if (err.status === 401) return;
       locationBox.replaceChildren(h('p', { class: 'muted tiny' },
-        err.status === 404 ? 'Restart Note526 to see this (the running server is an older version).' : `Couldn't load: ${err.message}`));
+        err.status === 404 ? 'Restart Notes526 to see this (the running server is an older version).' : `Couldn't load: ${err.message}`));
     });
 
     const sections = [
@@ -1251,11 +1251,11 @@
         h('p', { class: 'tiny' }, 'Your recovery code keeps working after a password change.'),
         form] },
       { id: 'app', label: 'App', body: [
-        h('h4', {}, 'Stop Note526'),
+        h('h4', {}, 'Stop Notes526'),
         h('p', { class: 'tiny' }, 'Locks the vault and shuts down the background server. Start it again from the launch page.'),
-        h('button', { type: 'button', class: 'btn btn-danger', onclick: stopApp }, 'Stop Note526'),
+        h('button', { type: 'button', class: 'btn btn-danger', onclick: stopApp }, 'Stop Notes526'),
         h('h4', { class: 'settings-gap' }, 'Location'),
-        h('p', { class: 'tiny' }, 'Where the running copy of Note526 is installed and where it keeps your notes.'),
+        h('p', { class: 'tiny' }, 'Where the running copy of Notes526 is installed and where it keeps your notes.'),
         locationBox] },
       { id: 'about', label: 'About', body: aboutPanel() },
     ];
@@ -1369,11 +1369,11 @@
     //    (Servers that predate this check don't send the flag at all: treat as outdated.)
     if (s.restartRequired !== false) {
       if (s.canRestart) {
-        showBanner([h('strong', {}, 'A new version of Note526 is installed.'), ' Restart to finish updating — your vault will lock and you\'ll unlock it again.'],
+        showBanner([h('strong', {}, 'A new version of Notes526 is installed.'), ' Restart to finish updating — your vault will lock and you\'ll unlock it again.'],
           'Restart now', restartNow);
       } else {
-        showBanner([h('strong', {}, 'Note526 was updated.'), ' Restart the server to finish: press ', h('kbd', {}, 'Ctrl'), '+', h('kbd', {}, 'C'),
-          ' in the terminal and run ', h('code', {}, 'npm start'), ', or stop it and start again from ', h('em', {}, 'Note526.html'), '.']);
+        showBanner([h('strong', {}, 'Notes526 was updated.'), ' Restart the server to finish: press ', h('kbd', {}, 'Ctrl'), '+', h('kbd', {}, 'C'),
+          ' in the terminal and run ', h('code', {}, 'npm start'), ', or stop it and start again from ', h('em', {}, 'Notes526.html'), '.']);
       }
       return;
     }
@@ -1393,7 +1393,7 @@
     restarting = true;
     const btn = $('update-action');
     btn.disabled = true;
-    showBanner([h('span', { class: 'spinner-sm' }), h('strong', {}, 'Restarting Note526…'), ' This takes a few seconds.']);
+    showBanner([h('span', { class: 'spinner-sm' }), h('strong', {}, 'Restarting Notes526…'), ' This takes a few seconds.']);
     const oldBoot = state.serverStatus?.bootId;
     try {
       await api('POST', '/api/restart', null, { authCall: true });
@@ -1411,7 +1411,7 @@
       } catch { /* still starting */ }
     }
     restarting = false;
-    showBanner([h('strong', {}, 'The server didn\'t come back.'), ' Start it again from ', h('em', {}, 'Note526.html'), ' or with ', h('code', {}, 'npm start'), '.']);
+    showBanner([h('strong', {}, 'The server didn\'t come back.'), ' Start it again from ', h('em', {}, 'Notes526.html'), ' or with ', h('code', {}, 'npm start'), '.']);
   }
 
   async function pollStatus() {
@@ -1436,7 +1436,7 @@
       else if (!s.unlocked) showAuth('unlock');
       else await enterApp();
     } catch {
-      document.body.replaceChildren(h('p', { class: 'muted' }, 'Cannot reach the Note526 server. Start it with "npm start".'));
+      document.body.replaceChildren(h('p', { class: 'muted' }, 'Cannot reach the Notes526 server. Start it with "npm start".'));
     }
   })();
 })();

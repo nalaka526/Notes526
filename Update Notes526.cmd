@@ -1,7 +1,7 @@
 @echo off
-rem Updates Note526 from a release zip, folder or https URL. Your notes (data\) are not touched.
+rem Updates Notes526 from a release zip, folder or https URL. Your notes (data\) are not touched.
 echo.
-echo   Note526 updater
+echo   Notes526 updater
 echo   -------------------
 set /p SRC=  Path or URL to the new version (zip or folder):
 if "%SRC%"=="" goto :eof

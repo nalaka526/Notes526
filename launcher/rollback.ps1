@@ -24,4 +24,4 @@ foreach ($d in @('lib', 'public', 'launcher', 'scripts', 'test', 'docs')) {
 Get-ChildItem -Path $latest.FullName -File -Force | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination (Join-Path $root $_.Name) -Force
 }
-Write-Host "  Rolled back to $($latest.Name). Restart Note526 to use it." -ForegroundColor Green
+Write-Host "  Rolled back to $($latest.Name). Restart Notes526 to use it." -ForegroundColor Green

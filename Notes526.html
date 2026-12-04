@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Note526 - Launch</title>
+<title>Notes526 - Launch</title>
 <link rel="icon" href="public/favicon.svg" type="image/svg+xml" />
 <style>
   :root {
@@ -85,7 +85,7 @@
     <div class="logo" aria-hidden="true">
       <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.3"/></svg>
     </div>
-    <h1>Note526</h1>
+    <h1>Notes526</h1>
     <p class="sub">Encrypted project notes, stored only on this computer.</p>
 
     <div id="status" class="status off busy"><i></i><span id="status-text">Checking…</span></div>
@@ -95,23 +95,23 @@
     </button>
 
     <button id="stop" class="btn btn-stop" type="button" hidden>
-      <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Stop Note526</span>
+      <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Stop Notes526</span>
     </button>
 
     <div id="stop-help" class="help" hidden>
-      <strong>Couldn't stop Note526 from here.</strong>
+      <strong>Couldn't stop Notes526 from here.</strong>
       <ol>
         <li>Double-click <code>Setup Launcher.cmd</code> once more. Stop needs the updated launcher link.</li>
-        <li>Or open the app and use <em>Settings → App → Stop Note526</em>.</li>
+        <li>Or open the app and use <em>Settings → App → Stop Notes526</em>.</li>
       </ol>
     </div>
 
     <div id="help" class="help" hidden>
-      <strong>Couldn't start Note526.</strong>
+      <strong>Couldn't start Notes526.</strong>
       <ol>
         <li>If this is the first time, double-click <code>Setup Launcher.cmd</code> in this folder (one-time).</li>
         <li>Make sure <a href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> is installed.</li>
-        <li>When your browser asks to open the Note526 link, choose <em>Open</em>.</li>
+        <li>When your browser asks to open the Notes526 link, choose <em>Open</em>.</li>
       </ol>
     </div>
 
@@ -147,8 +147,8 @@
     const btn = $('go');
     btn.disabled = mode === 'busy';
     if (mode === 'busy') btn.innerHTML = '<span class="spinner"></span><span>Starting…</span>';
-    if (mode === 'start') btn.innerHTML = ICON_PLAY + '<span>Start Note526</span>';
-    if (mode === 'open') btn.innerHTML = ICON_OPEN + '<span>Open Note526</span>';
+    if (mode === 'start') btn.innerHTML = ICON_PLAY + '<span>Start Notes526</span>';
+    if (mode === 'open') btn.innerHTML = ICON_OPEN + '<span>Open Notes526</span>';
     btn.dataset.mode = mode;
     if (!stopping) $('stop').hidden = mode !== 'open';
   }
@@ -165,7 +165,7 @@
     $('help').hidden = true;
     setStatus('Starting…', false, true);
     setButton('busy');
-    window.location.href = 'note526://start';
+    window.location.href = 'notes526://start';
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 700));
@@ -176,14 +176,14 @@
   }
 
   async function stop() {
-    if (!confirm('Stop Note526? The vault will be locked, and any unsaved edit in an open app tab will be lost.')) return;
+    if (!confirm('Stop Notes526? The vault will be locked, and any unsaved edit in an open app tab will be lost.')) return;
     stopping = true;
     $('help').hidden = true; $('stop-help').hidden = true;
     const stopBtn = $('stop');
     stopBtn.disabled = true;
     stopBtn.innerHTML = '<span class="spinner"></span><span>Stopping…</span>';
     setStatus('Stopping…', true, true);
-    window.location.href = 'note526://stop';
+    window.location.href = 'notes526://stop';
     const deadline = Date.now() + 10000;
     let up = true;
     while (Date.now() < deadline) {
@@ -192,7 +192,7 @@
     }
     stopping = false;
     stopBtn.disabled = false;
-    stopBtn.innerHTML = ICON_STOP + '<span>Stop Note526</span>';
+    stopBtn.innerHTML = ICON_STOP + '<span>Stop Notes526</span>';
     await refresh();
     if (up) $('stop-help').hidden = false;
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Builds a release zip for deploying Note526 to another folder or PC.
+ * Builds a release zip for deploying Notes526 to another folder or PC.
  *
  *   node scripts/release.js                 rebuild the current version
  *   node scripts/release.js patch           1.0.0 -> 1.0.1, then build
@@ -9,7 +9,7 @@
  *   node scripts/release.js 1.2.0           set an exact (newer) version
  *   add --dry-run to only list what would go in the zip
  *
- * Output: releases\Note526-<version>.zip, plus its SHA-256 for the updater's -Sha256 check.
+ * Output: releases\Notes526-<version>.zip, plus its SHA-256 for the updater's -Sha256 check.
  * Your notes (data\) and local folders are never included.
  */
 const fs = require('fs');
@@ -21,7 +21,7 @@ const { createZip, readZip } = require('../lib/zip');
 const RELEASE_ITEMS = [
   'server.js', 'package.json', 'README.md',
   'lib', 'public', 'launcher', 'scripts', 'test', 'docs',
-  'Note526.html', 'Install Note526.cmd', 'Setup Launcher.cmd', 'Update Note526.cmd', 'Make Release.cmd',
+  'Notes526.html', 'Install Notes526.cmd', 'Setup Launcher.cmd', 'Update Notes526.cmd', 'Make Release.cmd',
 ];
 const APP_NAME = 'encrypted-project-notes';
 
@@ -65,7 +65,7 @@ function buildRelease({ root = path.join(__dirname, '..'), bump = null, outDir =
   const pkgFile = path.join(root, 'package.json');
   const pkgText = fs.readFileSync(pkgFile, 'utf8');
   const pkg = JSON.parse(pkgText);
-  if (pkg.name !== APP_NAME) throw new Error(`${pkgFile} isn't the Note526 package.`);
+  if (pkg.name !== APP_NAME) throw new Error(`${pkgFile} isn't the Notes526 package.`);
   const from = pkg.version;
   const version = nextVersion(from, bump);
 
@@ -76,7 +76,7 @@ function buildRelease({ root = path.join(__dirname, '..'), bump = null, outDir =
   }
 
   const files = collectFiles(root);
-  const out = path.join(outDir || path.join(root, 'releases'), `Note526-${version}.zip`);
+  const out = path.join(outDir || path.join(root, 'releases'), `Notes526-${version}.zip`);
   const result = { from, version, file: out, files, count: files.length };
   if (dryRun) return result;
 
@@ -104,7 +104,7 @@ function main(argv) {
     const r = buildRelease({ bump: args[0] || null, dryRun });
     console.log('');
     if (dryRun) {
-      console.log(`  Dry run: Note526-${r.version}.zip would contain ${r.count} files:`);
+      console.log(`  Dry run: Notes526-${r.version}.zip would contain ${r.count} files:`);
       for (const f of r.files) console.log(`    ${f.name}  (${kb(f.size)})`);
       console.log('');
       return 0;
@@ -116,7 +116,7 @@ function main(argv) {
     console.log(`  ${r.count} files, ${kb(r.size)}`);
     console.log(`  SHA-256  ${r.sha256}`);
     console.log('');
-    console.log('  To deploy on another copy, double-click "Update Note526.cmd" there and paste the zip path,');
+    console.log('  To deploy on another copy, double-click "Update Notes526.cmd" there and paste the zip path,');
     console.log('  or run:');
     console.log(`    powershell -ExecutionPolicy Bypass -File launcher\\update.ps1 -Source "${r.file}" -Sha256 ${r.sha256}`);
     if (r.version === r.from) console.log('\n  Note: copies already on this version will refuse it. Use "patch" to bump the version.');
