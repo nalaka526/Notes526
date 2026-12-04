@@ -1,4 +1,4 @@
-/* Vault Notes – rich "Note" values.
+/* Note526 – rich "Note" values.
  *
  * Notes are stored as a small subset of HTML. Stored HTML is never inserted into the page as-is:
  * it is parsed in an inert document and rebuilt element by element from an allowlist

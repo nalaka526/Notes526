@@ -1,8 +1,8 @@
 @echo off
-rem Builds releases\VaultNotes-<version>.zip for deploying to another copy. Your notes (data\) are never included.
+rem Builds releases\Note526-<version>.zip for deploying to another copy. Your notes (data\) are never included.
 cd /d "%~dp0"
 echo.
-echo   Vault Notes - make a release
+echo   Note526 - make a release
 echo   ----------------------------
 for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"version\"" package.json') do set CUR=%%~v
 echo   Current version: %CUR%

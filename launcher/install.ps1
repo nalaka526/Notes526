@@ -1,9 +1,9 @@
 <#
-  Installs Vault Notes from this folder (a GitHub download, git clone or release zip).
+  Installs Note526 from this folder (a GitHub download, git clone or release zip).
 
     - checks for Node.js 18+ (offers to install the LTS version with winget if it's missing)
     - removes the "downloaded from the internet" block from the app's files
-    - registers the vaultnotes:// link so the Start button on the launch page works
+    - registers the note526:// link so the Start button on the launch page works
     - optionally adds a desktop shortcut and starts the app
 
   Nothing needs admin rights; changes are for the current Windows user only.
@@ -11,7 +11,7 @@
 
   Options:
     -Yes          answer yes to every question (unattended install)
-    -NoLauncher   skip registering the vaultnotes:// link
+    -NoLauncher   skip registering the note526:// link
     -NoShortcut   skip the desktop shortcut
     -NoStart      don't offer to start the app at the end
 #>
@@ -42,22 +42,22 @@ function Find-Node {
 }
 
 Write-Host ''
-Write-Host '  Vault Notes installer' -ForegroundColor White
+Write-Host '  Note526 installer' -ForegroundColor White
 Write-Host '  ---------------------'
 Info "Folder: $root"
 
 # 0. Is this really the app folder?
 $pkgFile = Join-Path $root 'package.json'
-if (-not (Test-Path $pkgFile) -or -not (Test-Path (Join-Path $root 'server.js'))) { Fail "this doesn't look like the Vault Notes folder (no package.json / server.js)." }
+if (-not (Test-Path $pkgFile) -or -not (Test-Path (Join-Path $root 'server.js'))) { Fail "this doesn't look like the Note526 folder (no package.json / server.js)." }
 $pkg = Get-Content -Raw $pkgFile | ConvertFrom-Json
-if ($pkg.name -ne 'encrypted-project-notes') { Fail "package.json here belongs to '$($pkg.name)', not Vault Notes." }
+if ($pkg.name -ne 'encrypted-project-notes') { Fail "package.json here belongs to '$($pkg.name)', not Note526." }
 Info "Version: $($pkg.version)"
 
 # 1. Node.js
 Step '1. Node.js'
 $node = Find-Node
 if (-not $node) {
-    Warn "Node.js isn't installed. Vault Notes needs Node.js $MinNode or later."
+    Warn "Node.js isn't installed. Note526 needs Node.js $MinNode or later."
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget -and (Ask 'Install Node.js LTS now with winget?')) {
         & winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements
@@ -79,26 +79,34 @@ Get-ChildItem -Path $root -Recurse -File -Force | Where-Object { $_.FullName -no
 }
 if ($blocked) { Ok "Unblocked $blocked downloaded file(s)" } else { Ok 'Files are ready' }
 
-# 3. Launcher link (vaultnotes://) for the Start / Stop buttons on the launch page
+# Leftovers from before the app was renamed from Vault Notes
+foreach ($old in 'Vault Notes.html', 'Install Vault Notes.cmd', 'Update Vault Notes.cmd') {
+    $p = Join-Path $root $old
+    if (Test-Path $p) { Remove-Item $p -Force; Info "Removed old file: $old" }
+}
+$oldLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Vault Notes.lnk'
+if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force; Info 'Removed the old "Vault Notes" desktop shortcut' }
+
+# 3. Launcher link (note526://) for the Start / Stop buttons on the launch page
 Step '3. Launcher'
 if ($NoLauncher) { Info 'Skipped (-NoLauncher)' }
 else {
     & (Join-Path $PSScriptRoot 'setup-launcher.ps1') | Out-Null
-    Ok 'Registered the vaultnotes:// link for the Start and Stop buttons'
+    Ok 'Registered the note526:// link for the Start and Stop buttons'
 }
 
 # 4. Desktop shortcut to the launch page
 Step '4. Desktop shortcut'
-$launchPage = Join-Path $root 'Vault Notes.html'
+$launchPage = Join-Path $root 'Note526.html'
 if ($NoShortcut) { Info 'Skipped (-NoShortcut)' }
-elseif (Ask 'Add a "Vault Notes" shortcut to your desktop?') {
+elseif (Ask 'Add a "Note526" shortcut to your desktop?') {
     $desktop = [Environment]::GetFolderPath('Desktop')
-    $lnk = Join-Path $desktop 'Vault Notes.lnk'
+    $lnk = Join-Path $desktop 'Note526.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $sc = $shell.CreateShortcut($lnk)
     $sc.TargetPath = $launchPage
     $sc.WorkingDirectory = $root
-    $sc.Description = 'Open the Vault Notes launch page'
+    $sc.Description = 'Open the Note526 launch page'
     $sc.Save()
     Ok "Created $lnk"
 } else { Info 'Skipped' }
@@ -106,12 +114,12 @@ elseif (Ask 'Add a "Vault Notes" shortcut to your desktop?') {
 # 5. Done
 $hasVault = Test-Path (Join-Path $root 'data\vault.dat')
 Write-Host ''
-Write-Host '  Vault Notes is installed.' -ForegroundColor Green
-Info 'Open "Vault Notes.html" (or the desktop shortcut) and press Start.'
+Write-Host '  Note526 is installed.' -ForegroundColor Green
+Info 'Open "Note526.html" (or the desktop shortcut) and press Start.'
 if ($hasVault) { Info 'An existing vault was found in data\ - unlock it with its password.' }
 else { Info 'The first time, you choose a password and get a recovery code. Store the code somewhere safe.' }
 
-if (-not $NoStart -and (Ask 'Open Vault Notes now?')) {
+if (-not $NoStart -and (Ask 'Open Note526 now?')) {
     if ($NoLauncher) {
         $env:NO_OPEN = ''
         Start-Process -FilePath $node -ArgumentList '"server.js"' -WorkingDirectory $root

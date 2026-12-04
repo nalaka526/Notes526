@@ -1,11 +1,11 @@
-# Starts (vaultnotes://start) or stops (vaultnotes://stop) the Vault Notes server in the background.
-# Invoked by the vaultnotes:// link registered by "Setup Launcher.cmd".
-param([string]$Url = 'vaultnotes://start')
+# Starts (note526://start) or stops (note526://stop) the Note526 server in the background.
+# Invoked by the note526:// link registered by "Setup Launcher.cmd" (or the older vaultnotes:// link).
+param([string]$Url = 'note526://start')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $port = if ($env:PORT) { [int]$env:PORT } else { 4321 }
 
-if ($Url -match '^vaultnotes:/*stop') {
+if ($Url -match '^(note526|vaultnotes):/*stop') {
     # Graceful stop: the server writes a one-time token to data\.control when it starts.
     $dataDir = if ($env:DATA_DIR) { $env:DATA_DIR } else { Join-Path $root 'data' }
     $controlFile = Join-Path $dataDir '.control'
@@ -45,7 +45,7 @@ if (-not $node) {
 }
 if (-not $node) {
     Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show('Node.js was not found. Install it from https://nodejs.org and try again.', 'Vault Notes') | Out-Null
+    [System.Windows.MessageBox]::Show('Node.js was not found. Install it from https://nodejs.org and try again.', 'Note526') | Out-Null
     exit 1
 }
 

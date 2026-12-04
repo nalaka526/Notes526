@@ -38,11 +38,11 @@ function fakeApp() {
   w('server.js', '// server');
   w('lib/store.js', '// store');
   w('public/index.html', '<!doctype html>');
-  w('Vault Notes.html', 'launch');
+  w('Note526.html', 'launch');
   w('data/vault.dat', 'SECRET');
   w('data/.control', 'TOKEN');
   w('.previous/1.2.0/server.js', 'old');
-  w('releases/VaultNotes-1.2.0.zip', 'old zip');
+  w('releases/Note526-1.2.0.zip', 'old zip');
   w('.claude/settings.local.json', '{}');
   w('random.txt', 'not part of the app');
   return root;
@@ -52,14 +52,14 @@ test('buildRelease bumps the version and zips only app files', () => {
   const root = fakeApp();
   const r = buildRelease({ root, bump: 'patch' });
   assert.strictEqual(r.version, '1.3.1');
-  assert.strictEqual(r.file, path.join(root, 'releases', 'VaultNotes-1.3.1.zip'));
+  assert.strictEqual(r.file, path.join(root, 'releases', 'Note526-1.3.1.zip'));
   const pkgText = fs.readFileSync(path.join(root, 'package.json'), 'utf8');
   assert.strictEqual(pkgText, '{\n  "name": "encrypted-project-notes",\n  "version": "1.3.1",\n  "private": true\n}\n');
 
   const buf = fs.readFileSync(r.file);
   assert.strictEqual(r.sha256, crypto.createHash('sha256').update(buf).digest('hex'));
   const names = readZip(buf).map((e) => e.name).sort();
-  assert.deepStrictEqual(names, ['Vault Notes.html', 'lib/store.js', 'package.json', 'public/index.html', 'server.js']);
+  assert.deepStrictEqual(names, ['Note526.html', 'lib/store.js', 'package.json', 'public/index.html', 'server.js']);
   const inside = JSON.parse(readZip(buf).find((e) => e.name === 'package.json').data);
   assert.strictEqual(inside.version, '1.3.1');
 });
@@ -77,8 +77,8 @@ test('dry run changes nothing; rebuild keeps the version', () => {
   assert.strictEqual(buildRelease({ root }).existed, true);
 });
 
-test('refuses a folder that is not Vault Notes', () => {
+test('refuses a folder that is not Note526', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-rel-'));
   fs.writeFileSync(path.join(root, 'package.json'), '{"name":"other","version":"1.0.0"}');
-  assert.throws(() => buildRelease({ root }), /isn't the Vault Notes package/);
+  assert.throws(() => buildRelease({ root }), /isn't the Note526 package/);
 });
