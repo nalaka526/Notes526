@@ -1,0 +1,17 @@
+{
+  "name": "encrypted-project-notes",
+  "version": "1.0.0",
+  "description": "Local, password-protected, encrypted notes organised by project",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "repository": "github:nalaka526/Vault-Notes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "release": "node scripts/release.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vault Notes — Launch</title>
+<link rel="icon" href="public/favicon.svg" type="image/svg+xml" />
+<style>
+  :root {
+    --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --bg: #f6f4ee; --card: #ffffff; --border: #e4dfd3; --text: #22231d; --text-2: #5f6157; --text-3: #8f9185;
+    --accent: #34a865; --accent-2: #2a9356; --accent-soft: #e0f4e7; --accent-text: #1f7a45; --warn: #b7791f; --warn-soft: #fdf3e1;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1511; --card: #17201a; --border: #24332a; --text: #e8f2eb; --text-2: #a0b5a6; --text-3: #6c8073;
+      --accent: #5fd08c; --accent-2: #7adca0; --accent-soft: #1c3a27; --accent-text: #8fe6b1; --warn: #e0b060; --warn-soft: #3a2e17;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.55 var(--font); color: var(--text); -webkit-font-smoothing: antialiased;
+    display: grid; place-items: center; padding: 24px;
+    background:
+      radial-gradient(1100px 600px at 0% -10%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 60%),
+      radial-gradient(900px 500px at 110% 110%, color-mix(in oklab, #f0d9a8 35%, transparent), transparent 60%),
+      var(--bg);
+  }
+  .card {
+    width: 100%; max-width: 420px; padding: 40px 34px 30px; text-align: center;
+    background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+    box-shadow: 0 12px 48px rgba(60, 50, 30, .14); animation: rise .45s cubic-bezier(.2,.8,.2,1);
+  }
+  .logo {
+    width: 68px; height: 68px; margin: 0 auto 20px; border-radius: 20px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), #8fd694); color: #fff;
+    box-shadow: 0 10px 28px color-mix(in oklab, var(--accent) 40%, transparent);
+  }
+  .logo svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+  .sub { margin: 6px 0 26px; color: var(--text-2); }
+  .status {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 22px;
+  }
+  .status i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .status.off { background: color-mix(in oklab, var(--text-3) 15%, transparent); color: var(--text-2); }
+  .status.busy i { animation: pulse 1s infinite; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px;
+    border: 0; border-radius: 12px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 650;
+    cursor: pointer; box-shadow: 0 2px 6px rgba(30, 130, 70, .3); transition: background .15s, transform .08s;
+  }
+  .btn:hover { background: var(--accent-2); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .7; cursor: progress; }
+  .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-stop {
+    margin-top: 10px; height: 40px; font-size: 14px; background: transparent; color: var(--text-2);
+    border: 1px solid var(--border); box-shadow: none;
+  }
+  .btn-stop:hover { background: color-mix(in oklab, #d6455d 10%, transparent); color: #c23a51; border-color: color-mix(in oklab, #d6455d 40%, transparent); }
+  .btn-stop .spinner { border-color: color-mix(in oklab, var(--text-3) 40%, transparent); border-top-color: var(--text-2); }
+  .spinner { width: 18px; height: 18px; border: 2.5px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+  .help {
+    margin-top: 20px; padding: 14px 16px; border-radius: 12px; text-align: left; font-size: 13px;
+    background: var(--warn-soft); color: var(--text); border: 1px solid color-mix(in oklab, var(--warn) 35%, transparent);
+  }
+  .help strong { color: var(--warn); }
+  .help ol { margin: 8px 0 0; padding-left: 18px; }
+  code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: color-mix(in oklab, var(--text-3) 15%, transparent); }
+  .foot { margin-top: 22px; font-size: 12px; color: var(--text-3); }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.3"/></svg>
+    </div>
+    <h1>Vault Notes</h1>
+    <p class="sub">Encrypted project notes, stored only on this computer.</p>
+
+    <div id="status" class="status off busy"><i></i><span id="status-text">Checking…</span></div>
+
+    <button id="go" class="btn" type="button" disabled>
+      <span class="spinner"></span><span id="go-text">Checking…</span>
+    </button>
+
+    <button id="stop" class="btn btn-stop" type="button" hidden>
+      <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Stop Vault Notes</span>
+    </button>
+
+    <div id="stop-help" class="help" hidden>
+      <strong>Couldn't stop Vault Notes from here.</strong>
+      <ol>
+        <li>Double-click <code>Setup Launcher.cmd</code> once more. Stop needs the updated launcher link.</li>
+        <li>Or open the app and use <em>Settings → App → Stop Vault Notes</em>.</li>
+      </ol>
+    </div>
+
+    <div id="help" class="help" hidden>
+      <strong>Couldn't start Vault Notes.</strong>
+      <ol>
+        <li>If this is the first time, double-click <code>Setup Launcher.cmd</code> in this folder (one-time).</li>
+        <li>Make sure <a href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> is installed.</li>
+        <li>When your browser asks to open the Vault Notes link, choose <em>Open</em>.</li>
+      </ol>
+    </div>
+
+    <p class="foot">Runs at 127.0.0.1:4321 · your data never leaves this folder</p>
+  </main>
+
+<script>
+(() => {
+  const PORT = 4321;
+  const APP_URL = `http://127.0.0.1:${PORT}/`;
+  const $ = (id) => document.getElementById(id);
+  const ICON_PLAY = '<svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+  const ICON_OPEN = '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+
+  // An <img> load works across origins from file://, so it's a CORS-free way to see if the server is up.
+  function isRunning() {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const t = setTimeout(() => { img.src = ''; resolve(false); }, 1500);
+      img.onload = () => { clearTimeout(t); resolve(true); };
+      img.onerror = () => { clearTimeout(t); resolve(false); };
+      img.src = `${APP_URL}favicon.svg?t=${Date.now()}`;
+    });
+  }
+
+  function setStatus(text, on, busy) {
+    $('status').className = 'status' + (on ? '' : ' off') + (busy ? ' busy' : '');
+    $('status-text').textContent = text;
+  }
+
+  function setButton(mode) {
+    const btn = $('go');
+    btn.disabled = mode === 'busy';
+    if (mode === 'busy') btn.innerHTML = '<span class="spinner"></span><span>Starting…</span>';
+    if (mode === 'start') btn.innerHTML = ICON_PLAY + '<span>Start Vault Notes</span>';
+    if (mode === 'open') btn.innerHTML = ICON_OPEN + '<span>Open Vault Notes</span>';
+    btn.dataset.mode = mode;
+    if (!stopping) $('stop').hidden = mode !== 'open';
+  }
+  let stopping = false;
+
+  async function refresh() {
+    const up = await isRunning();
+    if (up) { setStatus('Running', true, false); setButton('open'); }
+    else { setStatus('Not running', false, false); setButton('start'); }
+    return up;
+  }
+
+  async function start() {
+    $('help').hidden = true;
+    setStatus('Starting…', false, true);
+    setButton('busy');
+    window.location.href = 'vaultnotes://start';
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 700));
+      if (await isRunning()) { setStatus('Running', true, false); window.location.href = APP_URL; return; }
+    }
+    await refresh();
+    $('help').hidden = false;
+  }
+
+  async function stop() {
+    if (!confirm('Stop Vault Notes? The vault will be locked, and any unsaved edit in an open app tab will be lost.')) return;
+    stopping = true;
+    $('help').hidden = true; $('stop-help').hidden = true;
+    const stopBtn = $('stop');
+    stopBtn.disabled = true;
+    stopBtn.innerHTML = '<span class="spinner"></span><span>Stopping…</span>';
+    setStatus('Stopping…', true, true);
+    window.location.href = 'vaultnotes://stop';
+    const deadline = Date.now() + 10000;
+    let up = true;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 700));
+      if (!(up = await isRunning())) break;
+    }
+    stopping = false;
+    stopBtn.disabled = false;
+    stopBtn.innerHTML = ICON_STOP + '<span>Stop Vault Notes</span>';
+    await refresh();
+    if (up) $('stop-help').hidden = false;
+  }
+
+  $('stop').addEventListener('click', stop);
+  $('go').addEventListener('click', () => {
+    if ($('go').dataset.mode === 'open') window.location.href = APP_URL;
+    else if ($('go').dataset.mode === 'start') start();
+  });
+
+  refresh();
+  // Keep the status fresh if the app is stopped or started elsewhere.
+  setInterval(() => { if ($('go').dataset.mode !== 'busy' && !stopping) refresh(); }, 5000);
+})();
+</script>
+</body>
+</html>

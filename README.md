@@ -1,0 +1,142 @@
+# Vault Notes
+
+A local, password-protected notes app for keeping records per project. Everything stays in this folder, and the data is encrypted at rest.
+
+## Install
+
+You need **Windows 10 or 11** and **[Node.js](https://nodejs.org) 18 or later**. The installer can install Node.js for you. Nothing else is required: the app has no dependencies to download.
+
+### 1. Get the files
+
+Pick one of these:
+
+- **Release zip (recommended):** on the [Releases page](https://github.com/nalaka526/Vault-Notes/releases), download `VaultNotes-<version>.zip` from the latest release.
+- **Source zip:** on the [repository page](https://github.com/nalaka526/Vault-Notes), click **Code → Download ZIP**.
+- **Git:** `git clone https://github.com/nalaka526/Vault-Notes.git "Vault Notes"`
+
+If you downloaded a zip, extract it into the folder you want to run the app from, for example `C:\Apps\Vault Notes`. Choose the final location now: the launcher is tied to the folder, so if you move it later, run the installer again.
+
+### 2. Run the installer
+
+Double-click **`Install Vault Notes.cmd`** in that folder. It:
+
+1. checks for Node.js 18+, and offers to install the LTS version with `winget` if it's missing
+2. removes Windows' "downloaded from the internet" block from the app's files
+3. registers the `vaultnotes://` link that the Start and Stop buttons on the launch page use
+4. offers to add a **Vault Notes** shortcut to your desktop
+5. offers to open the app
+
+It needs no admin rights, changes settings for your Windows user only, and never touches `data\`. It's safe to run again.
+
+From a terminal, for an unattended install that answers yes to every question:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File launcher\install.ps1 -Yes
+```
+
+Other options: `-NoShortcut`, `-NoLauncher`, `-NoStart`.
+
+### 3. First start
+
+Open **`Vault Notes.html`** (or the desktop shortcut) and press **Start Vault Notes**. The first time, the browser asks whether to open the Vault Notes link; tick "always allow".
+
+Choose a password. You then get a **recovery code**, shown only once: store it somewhere safe outside the computer.
+
+### Moving existing notes to a new install
+
+Before the first start, copy `data\vault.dat` from the old folder into a `data` folder in the new one. Open it with the same password; your recovery code works there too.
+
+### Uninstall
+
+Run `launcher\uninstall.ps1`. It removes the launcher link and the desktop shortcut. Then delete the folder. Copy `data\` first if you might need your notes again.
+
+## Run
+
+**Easiest:** open **`Vault Notes.html`** and press **Start Vault Notes**. The server starts in the background and the page goes into the app.
+
+The installer sets up the launcher. You can also do this step on its own by double-clicking **`Setup Launcher.cmd`**. It registers a `vaultnotes://` link for your Windows user, which is what the Start button uses. It needs no admin rights and writes only to `HKCU\Software\Classes\vaultnotes`. Run it again if you move the folder. To undo it, run `launcher\remove-launcher.ps1`. The first time you press Start, the browser asks whether to open the link; tick "always allow" to skip that prompt.
+
+To stop the background server, press **Stop Vault Notes** on the launch page, or go to **Settings → App → Stop Vault Notes** in the app. If Stop on the launch page does nothing, double-click `Setup Launcher.cmd` once more to refresh the launcher link.
+
+**Or from a terminal:**
+
+```powershell
+npm start
+```
+
+This opens `http://127.0.0.1:4321` in your browser. The first time, you choose a password; after that you unlock with it.
+
+Requires Node.js 18 or later. There are no dependencies to install.
+
+## How it works
+
+- **Dashboard:** after you unlock, you land on a dashboard with stats, a **Favourites** section, and cards for all your projects. Star a project on its card or next to its title to make it a favourite.
+- **Duplicate a project:** use the copy icon next to a project's title or on its dashboard card. The copy gets the project's current entries. Archived entries, version history and the favourite star are not copied.
+- **Projects → entries → values.** An entry has a header and any number of values: plain *text*, a *key / value* pair, or a formatted *note*.
+- **Notes** have a formatting toolbar: bold, italic, underline, strikethrough, heading, bulleted and numbered lists, quote, inline code and links. `Ctrl+B` / `Ctrl+I` / `Ctrl+U` and `Ctrl+K` (link) work too, and `Tab` / `Shift+Tab` indent list items. For inline code, press the code button, type, then press it again to continue in normal text. Pasted content keeps its basic formatting, but colours, fonts, images and anything unsafe are removed. Notes are searchable and encrypted like everything else.
+- **Version history:** each time you save an entry, the previous version is kept (up to 50 per entry). Click the `vN` chip next to an entry's time to browse its versions and restore one. Restoring is itself saved as a new version, so nothing is lost.
+- **Archive, then delete:** the archive button on an entry or project hides it without deleting it. Archived entries appear under **Archived entries** at the bottom of the project, and archived projects under **Archived projects** at the bottom of the dashboard. From there you can **Restore** them, or **Delete** them permanently, which can't be undone. Only archived items can be permanently deleted.
+- **Reordering entries:** click **Sort** in a project, drag entries by their handle (or use the arrows), then click **Save order**. **Cancel** or `Esc` discards the new order.
+- **Storage:** `data/vault.dat`, a single file encrypted with AES-256-GCM using a random data key. That key is stored only in locked form: once with a key derived from your password (scrypt), and once with a key derived from your recovery code, if you have one. `data/vault.bak` holds the previous save.
+- **Sessions:** the key lives only in memory while unlocked. The vault auto-locks after 15 minutes idle, or press **Lock** (`Ctrl+L`).
+- **The server only listens on 127.0.0.1**, so other machines can't reach it.
+- **Recovery code:** when you create a vault you get a 25-character recovery code, shown only once. Store it outside the computer, such as in a password manager or on paper. If you forget your password, click **Forgot your password?** on the unlock screen and enter the code to set a new password. You can create, replace or remove the code in **Settings › Security**; replacing it makes the old code stop working. Vaults created before recovery codes existed have no code until you set one up there.
+- **Without a recovery code, there's no way back in.** If you forget the password, the data can't be decrypted. Backups don't help either: a backup opens only with the password, or recovery code, that was in use when it was made. Back up `data/` to protect against a lost or damaged file.
+
+## Updating to a new version
+
+1. Double-click **`Update Vault Notes.cmd`** and paste the path to the new release: a `.zip`, an unpacked folder, or an `https://` link to a zip. For a download you can check the file hasn't been altered with `launcher\update.ps1 -Source <url> -Sha256 <hash>`.
+   The updater checks it really is Vault Notes and that the version is newer. It backs up the current code to `.previous\`, then replaces the code. **`data\` is never touched.**
+2. If the app is open, a banner appears: click **Restart now**. The server restarts, the page reloads, and you unlock again.
+   Any other open tabs pick up the new page files by themselves, unless you're in the middle of an edit; then they show a **Reload** button.
+3. If the new version changes how notes are stored, your vault is upgraded the first time you unlock it. An encrypted copy of the old file is kept as `data\vault-schemaN-<date>.bak`.
+
+**Rolling back:** run `launcher\rollback.ps1` to restore the previous code from `.previous\`. If the newer version had already upgraded your vault, the older app will refuse to open it, so it can't damage it. In that case either update again, or restore the matching `data\vault-schemaN-*.bak` as `data\vault.dat`.
+
+The release that added recovery codes also changed the file's locking format. Versions without recovery codes report a new-format file as "corrupted", but the file is fine. To go back to one of those versions, restore `data\vault-format1-*.bak` as `data\vault.dat`. Edits made since the upgrade are not in that backup.
+
+You can see the installed version and data format at the bottom of **Settings**.
+
+### Making a release zip
+
+Double-click **`Make Release.cmd`**, or run it from a terminal:
+
+```powershell
+npm run release -- patch      # 1.0.0 -> 1.0.1, then build (also: minor, major, or e.g. 1.1.0)
+npm run release               # rebuild the current version
+npm run release -- --dry-run  # list what would go in the zip
+```
+
+It updates the version in `package.json`, writes `releases\VaultNotes-<version>.zip`, and prints the zip's SHA-256 along with the exact update command to run on the other copy. Only app files go in the zip. `data\`, `.previous\`, `releases\` and `.claude\` are never included.
+
+If you change how data is stored, also bump `CURRENT_SCHEMA` in `lib/migrate.js` and add an upgrade step for the previous format.
+
+**Publishing on GitHub:** commit and push your changes, then create a GitHub release with a tag like `v1.0.1`. Attach the zip from `releases\` and paste its SHA-256 into the release notes, so people can verify it with `-Sha256`. `data\`, `releases\`, `.previous\` and `.claude\` are in `.gitignore`, so your notes are never committed.
+
+## Shortcuts
+
+| Key | Action |
+|---|---|
+| `N` | New entry |
+| `/` | Search entries |
+| `Ctrl+Enter` | Save entry |
+| `Esc` | Cancel edit / close dialog |
+| `Ctrl+L` | Lock |
+
+## Options
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `PORT` | `4321` | Port to listen on |
+| `DATA_DIR` | `./data` | Where the vault file lives |
+| `NO_OPEN` | unset | Set it to skip opening the browser |
+
+## Tests
+
+```powershell
+npm test
+```
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE).
