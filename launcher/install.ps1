@@ -53,6 +53,11 @@ $pkg = Get-Content -Raw $pkgFile | ConvertFrom-Json
 if ($pkg.name -ne 'encrypted-project-notes') { Fail "package.json here belongs to '$($pkg.name)', not Notes526." }
 Info "Version: $($pkg.version)"
 
+# The app writes its notes and backups inside this folder, so it must be writable without admin rights.
+. (Join-Path $PSScriptRoot 'writable.ps1')
+$reason = Get-UnwritableReason $root
+if ($reason) { Fail $reason }
+
 # 1. Node.js
 Step '1. Node.js'
 $node = Find-Node

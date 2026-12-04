@@ -14,7 +14,7 @@ Pick one of these:
 - **Source zip:** on the [repository page](https://github.com/nalaka526/Note526), click **Code → Download ZIP**.
 - **Git:** `git clone https://github.com/nalaka526/Note526.git "Notes526"`
 
-If you downloaded a zip, extract it into the folder you want to run the app from, for example `C:\Apps\Notes526`. Choose the final location now: the launcher is tied to the folder, so if you move it later, run the installer again.
+If you downloaded a zip, extract it into the folder you want to run the app from, for example `C:\Apps\Notes526`. Choose the final location now: the launcher is tied to the folder, so if you move it later, run the installer again. Pick a folder your user account can write to: Notes526 keeps your notes and update backups inside it. Folders under `C:\Program Files` won't work, and the installer and updater stop with an explanation if the folder is read-only.
 
 ### 2. Run the installer
 

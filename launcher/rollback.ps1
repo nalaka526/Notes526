@@ -9,6 +9,9 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $prevRoot = Join-Path $root '.previous'
+. (Join-Path $PSScriptRoot 'writable.ps1')
+$reason = Get-UnwritableReason $root
+if ($reason) { Write-Host "`n  Rollback stopped: $reason`n" -ForegroundColor Red; exit 1 }
 $latest = Get-ChildItem -Path $prevRoot -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $latest) { Write-Host '  No backup found in .previous\ - nothing to roll back.' -ForegroundColor Yellow; exit 1 }
 

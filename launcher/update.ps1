@@ -28,6 +28,11 @@ function Read-Version($dir) {
     return (Get-Content $pkg -Raw | ConvertFrom-Json)
 }
 
+# Check first that this folder can be written to (backups go to .previous\, code is replaced in place).
+. (Join-Path $PSScriptRoot 'writable.ps1')
+$reason = Get-UnwritableReason $root
+if ($reason) { Fail $reason }
+
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) ("vault-notes-update-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $staging | Out-Null
 try {
