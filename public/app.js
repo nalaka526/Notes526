@@ -128,7 +128,7 @@
     const saveBtn = h('button', {
       type: 'button', class: 'btn btn-sm',
       onclick: () => {
-        const text = `Note526 recovery code\n\n${code}\n\nCreated ${new Date().toLocaleString()}.\nUse it on the unlock screen ("Forgot your password?") to set a new password.\nKeep it somewhere safe and private. Anyone with this code and your notes file can open your notes.\n`;
+        const text = `Note526 recovery code\n\n${code}\n\nCreated ${new Date().toLocaleString()}.\nOn the unlock screen, choose "Recovery code" and enter it to set a new password.\nKeep it somewhere safe and private. Anyone with this code and your notes file can open your notes.\n`;
         const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
         const a = h('a', { href: url, download: 'Note526 recovery code.txt' });
         document.body.append(a); a.click(); a.remove();
@@ -232,15 +232,20 @@
     $('auth-pw2').required = newPw;
     $('auth-pw').autocomplete = newPw ? 'new-password' : 'current-password';
     $('auth-submit').textContent = setup ? 'Create vault' : recover ? 'Reset password' : 'Unlock';
-    $('auth-forgot').hidden = mode !== 'unlock' || !state.serverStatus?.recovery;
-    $('auth-back').hidden = !recover;
+    // Unlock and recovery share one screen: a switch picks password or recovery code.
+    $('auth-method').hidden = setup;
+    $('auth-use-pw').classList.toggle('on', !recover);
+    $('auth-use-pw').setAttribute('aria-pressed', recover ? 'false' : 'true');
+    $('auth-use-code').classList.toggle('on', recover);
+    $('auth-use-code').setAttribute('aria-pressed', recover ? 'true' : 'false');
+    $('auth-hint').hidden = mode !== 'unlock';
     $('auth-error').textContent = '';
     $('auth-pw').value = ''; $('auth-pw2').value = ''; $('auth-code').value = '';
     updateStrength();
     setTimeout(() => (recover ? $('auth-code') : $('auth-pw')).focus(), 50);
   }
-  $('auth-forgot').addEventListener('click', () => showAuth('recover'));
-  $('auth-back').addEventListener('click', () => showAuth('unlock'));
+  $('auth-use-code').addEventListener('click', () => { if (state.authMode !== 'recover') showAuth('recover'); });
+  $('auth-use-pw').addEventListener('click', () => { if (state.authMode !== 'unlock') showAuth('unlock'); });
 
   function updateStrength() {
     const s = strength($('auth-pw').value);
@@ -715,18 +720,42 @@
       btn.addEventListener('click', () => copyText(text, btn));
       return btn;
     };
+    // A hidden value is blurred until its eye button (or the blurred area) is clicked.
+    // It hides again whenever the list is redrawn.
+    const conceal = (content, v) => {
+      if (!v.hidden) return [content, null];
+      content.classList.add('secret', 'concealed');
+      const btn = h('button', { type: 'button', class: 'icon-btn reveal-btn' });
+      const set = (show) => {
+        content.classList.toggle('concealed', !show);
+        content.setAttribute('aria-hidden', show ? 'false' : 'true');
+        setIcon(btn, show ? 'eyeOff' : 'eye');
+        btn.title = show ? 'Hide value' : 'Show hidden value';
+        btn.setAttribute('aria-label', btn.title);
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      };
+      set(false);
+      btn.addEventListener('click', (ev) => { ev.stopPropagation(); set(content.classList.contains('concealed')); });
+      content.addEventListener('click', () => { if (content.classList.contains('concealed')) set(true); });
+      content.addEventListener('dblclick', (ev) => { if (content.classList.contains('secret')) ev.stopPropagation(); });
+      return [content, btn];
+    };
+    const tools = (...btns) => (btns.some(Boolean) ? h('div', { class: 'val-tools' }, btns) : null);
     const flushKv = () => { if (kvs.length) body.push(h('div', { class: 'kv-table' }, kvs.splice(0))); };
     for (const v of values) {
       if (v.type === 'kv') {
+        const [val, reveal] = conceal(h('span', {}, highlight(v.value, q)), v);
         kvs.push(h('div', { class: 'kv-row' },
           h('div', { class: 'kv-key' }, highlight(v.key || '—', q)),
-          h('div', { class: 'kv-val' }, h('span', {}, highlight(v.value, q)), copyBtn(v.value, 'Copy value'))));
+          h('div', { class: 'kv-val' + (v.hidden ? ' is-hidden' : '') }, val, reveal, copyBtn(v.value, 'Copy value'))));
       } else if (v.type === 'note') {
         flushKv();
-        body.push(h('div', { class: 'note-val' }, h('div', { class: 'rt-content' }, RichText.render(v.html, q)), copyBtn(RichText.toText(v.html), 'Copy note')));
+        const [val, reveal] = conceal(h('div', { class: 'rt-content' }, RichText.render(v.html, q)), v);
+        body.push(h('div', { class: 'note-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(RichText.toText(v.html), 'Copy note'))));
       } else {
         flushKv();
-        body.push(h('div', { class: 'text-val' }, highlight(v.text, q), copyBtn(v.text, 'Copy text')));
+        const [val, reveal] = conceal(h('div', {}, highlight(v.text, q)), v);
+        body.push(h('div', { class: 'text-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(v.text, 'Copy text'))));
       }
     }
     flushKv();
@@ -860,10 +889,18 @@
           [d.values[i], d.values[j]] = [d.values[j], d.values[i]];
           markDirty(); drawValues();
         };
-        return h('div', { class: 'ed-row' },
-          h('span', { class: 'badge' + (v.type === 'text' ? ' text' : v.type === 'note' ? ' note' : '') }, v.type === 'kv' ? 'Key' : v.type === 'note' ? 'Note' : 'Text'),
+        const hideLabel = v.hidden ? 'Hidden: shown blurred until revealed. Click to show normally' : 'Hide this value (show it blurred until revealed)';
+        return h('div', { class: 'ed-row' + (v.hidden ? ' is-hidden' : '') },
+          h('span', { class: 'ed-type' },
+            h('span', { class: 'badge' + (v.type === 'text' ? ' text' : v.type === 'note' ? ' note' : '') }, v.type === 'kv' ? 'Key' : v.type === 'note' ? 'Note' : 'Text'),
+            v.hidden ? h('span', { class: 'badge hidden-badge' }, 'Hidden') : null),
           fields,
           h('div', { class: 'ed-tools' },
+            h('button', {
+              type: 'button', class: 'icon-btn hide-toggle' + (v.hidden ? ' on' : ''), title: hideLabel, 'aria-label': hideLabel,
+              'aria-pressed': v.hidden ? 'true' : 'false',
+              onclick: () => { if (v.hidden) delete v.hidden; else v.hidden = true; markDirty(); drawValues(); },
+            }, icon(v.hidden ? 'eyeOff' : 'eye')),
             h('button', { type: 'button', class: 'icon-btn', title: 'Move up', 'aria-label': 'Move up', disabled: i === 0, onclick: () => move(-1) }, icon('up')),
             h('button', { type: 'button', class: 'icon-btn', title: 'Move down', 'aria-label': 'Move down', disabled: i === d.values.length - 1, onclick: () => move(1) }, icon('down')),
             h('button', { type: 'button', class: 'icon-btn danger', title: 'Remove', 'aria-label': 'Remove value', onclick: () => { d.values.splice(i, 1); markDirty(); drawValues(); } }, icon('x'))));

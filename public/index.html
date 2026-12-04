@@ -21,6 +21,10 @@
       </div>
       <h1 id="auth-title">Welcome back</h1>
       <p id="auth-sub" class="muted">Enter your password to unlock your notes.</p>
+      <div id="auth-method" class="seg auth-method" role="group" aria-label="Unlock with" hidden>
+        <button id="auth-use-pw" type="button" aria-pressed="true">Password</button>
+        <button id="auth-use-code" type="button" aria-pressed="false">Recovery code</button>
+      </div>
 
       <label class="field" id="auth-code-field" hidden>
         <span>Recovery code</span>
@@ -44,8 +48,7 @@
       <p id="auth-error" class="error" role="alert"></p>
       <button id="auth-submit" class="btn btn-primary btn-block" type="submit">Unlock</button>
       <p id="auth-note" class="tiny muted" hidden>Your password encrypts everything. Next you'll get a recovery code: store it safely, because it's the only way back in if you forget the password.</p>
-      <button id="auth-forgot" type="button" class="link-btn" hidden>Forgot your password?</button>
-      <button id="auth-back" type="button" class="link-btn" hidden>Back to unlock</button>
+      <p id="auth-hint" class="tiny muted auth-hint" hidden>Forgot your password? Choose <strong>Recovery code</strong> above to set a new one.</p>
     </form>
   </section>
 
@@ -66,8 +69,8 @@
       </div>
       <nav id="project-list" class="project-list"></nav>
       <div class="sidebar-foot">
-        <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"></button>
         <button id="open-settings" class="icon-btn" title="Settings" aria-label="Settings"></button>
+        <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"></button>
         <button id="lock-btn" class="btn btn-ghost btn-sm" title="Lock (Ctrl+L)"><span class="ico-lock"></span>Lock</button>
       </div>
     </aside>

@@ -143,3 +143,18 @@ test('note values are kept, capped, and survive history and duplication', () => 
   const copy = s.duplicateProject(data, p.id);
   assert.ok(copy.entries.some((x) => x.values[0]?.html === '<p>v2</p>'));
 });
+
+test('values keep a hidden flag only when set', () => {
+  const data = { projects: [] };
+  const p = s.addProject(data, 'P');
+  const e = s.addEntry(data, p.id, { header: 'Secrets', values: [
+    { type: 'kv', key: 'pw', value: 'x', hidden: true },
+    { type: 'text', text: 't', hidden: 'yes' },
+    { type: 'note', html: '<p>n</p>', hidden: true },
+    { type: 'text', text: 'plain', hidden: false },
+  ] });
+  assert.deepStrictEqual(e.values.map((v) => v.hidden), [true, undefined, true, undefined]);
+  assert.ok(!('hidden' in e.values[3]));
+  const c = s.duplicateProject(data, p.id);
+  assert.strictEqual(c.entries[0].values[0].hidden, true);
+});

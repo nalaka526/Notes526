@@ -128,6 +128,9 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 }
 .auth-card h1 { font-size: 22px; margin-top: 18px; }
 .auth-card > p.muted { margin: 6px 0 24px; }
+.auth-method { display: flex; margin: -8px 0 20px; }
+.auth-method button { flex: 1; font: inherit; font-weight: 600; white-space: nowrap; padding: 7px 10px; }
+.auth-hint { margin: 14px 0 0; text-align: center; }
 .auth-logo {
   width: 56px; height: 56px; margin: 0 auto; border-radius: 16px;
   display: grid; place-items: center; color: #fff;
@@ -204,8 +207,17 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
   animation: rise .25s var(--ease);
 }
 .entry:hover { box-shadow: var(--shadow); }
-.entry-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px 18px; }
-.entry-head h3 { font-size: 15.5px; font-weight: 650; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.entry-head {
+  display: flex; align-items: center; gap: 10px; padding: 13px 16px 12px 18px; margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--accent-soft) 45%, transparent);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.entry-head h3 {
+  font-size: 17.5px; font-weight: 750; letter-spacing: -.015em; line-height: 1.3; color: var(--text);
+  flex: 1; min-width: 0; overflow-wrap: anywhere;
+  padding-left: 10px; border-left: 3px solid var(--accent);
+}
 .entry-time { font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .entry-actions { display: flex; justify-content: flex-end; min-width: 62px; gap: 2px; opacity: 0; transition: opacity .15s; }
 .entry:hover .entry-actions, .entry:focus-within .entry-actions { opacity: 1; }
@@ -225,6 +237,17 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .text-val .copy-btn { position: absolute; right: 0; top: 0; }
 .kv-val:hover .copy-btn, .text-val:hover .copy-btn, .copy-btn:focus-visible { opacity: 1; }
 .copy-btn.copied { color: var(--ok); opacity: 1; }
+
+/* ---------- Hidden values ---------- */
+.secret { transition: filter .18s var(--ease); }
+.secret.concealed { filter: blur(6px); user-select: none; cursor: pointer; }
+.secret.concealed mark { background: transparent; }
+.val-tools { position: absolute; right: 0; top: 0; display: flex; gap: 2px; }
+.val-tools .icon-btn.copy-btn { position: static; margin: 0; }
+.text-val.is-hidden, .note-val.is-hidden { padding-right: 60px; }
+.reveal-btn { width: 24px; height: 24px; flex: none; margin: -2px 0; color: var(--accent-text); }
+.reveal-btn svg { width: 15px; height: 15px; }
+.kv-val .reveal-btn { margin: -2px -2px -2px 0; }
 mark { background: color-mix(in oklab, #ffd84d 55%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 /* ---------- Editor ---------- */
@@ -237,7 +260,13 @@ mark { background: color-mix(in oklab, #ffd84d 55%, transparent); color: inherit
   gap: 6px 8px; align-items: center; padding: 8px 10px 10px; border-radius: var(--radius-sm);
   background: color-mix(in oklab, var(--bg-sunken) 40%, var(--bg-elev)); border: 1px solid var(--border);
 }
-.ed-row .badge { grid-area: type; justify-self: start; }
+.ed-row .ed-type { grid-area: type; justify-self: start; display: inline-flex; gap: 6px; align-items: center; }
+.badge.hidden-badge { background: color-mix(in oklab, var(--text-3) 18%, transparent); color: var(--text-2); }
+.hide-toggle.on { color: var(--accent-text); background: var(--accent-soft); }
+/* Hidden values stay blurred in the editor too, except while you're typing in them. */
+.ed-row.is-hidden .ed-fields .val-input:not(:focus),
+.ed-row.is-hidden .ed-fields:not(.kv) textarea:not(:focus) { color: transparent; text-shadow: 0 0 9px var(--text); }
+.ed-row.is-hidden .ed-fields:not(.kv):not(:focus-within) .rt-area { color: transparent; text-shadow: 0 0 9px var(--text); }
 .ed-row .ed-fields { grid-area: fields; }
 .ed-row .ed-tools { grid-area: tools; margin: -4px -4px -4px 0; }
 .ed-fields { display: grid; gap: 6px; }
