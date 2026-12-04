@@ -10,9 +10,9 @@ You need **Windows 10 or 11** and **[Node.js](https://nodejs.org) 18 or later**.
 
 Pick one of these:
 
-- **Release zip (recommended):** on the [Releases page](https://github.com/nalaka526/Vault-Notes/releases), download `Note526-<version>.zip` from the latest release.
-- **Source zip:** on the [repository page](https://github.com/nalaka526/Vault-Notes), click **Code → Download ZIP**.
-- **Git:** `git clone https://github.com/nalaka526/Vault-Notes.git "Note526"`
+- **Release zip (recommended):** on the [Releases page](https://github.com/nalaka526/Note526/releases), download `Note526-<version>.zip` from the latest release.
+- **Source zip:** on the [repository page](https://github.com/nalaka526/Note526), click **Code → Download ZIP**.
+- **Git:** `git clone https://github.com/nalaka526/Note526.git "Note526"`
 
 If you downloaded a zip, extract it into the folder you want to run the app from, for example `C:\Apps\Note526`. Choose the final location now: the launcher is tied to the folder, so if you move it later, run the installer again.
 
