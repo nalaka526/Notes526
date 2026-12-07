@@ -28,6 +28,8 @@ Double-click **`Install Notes526.cmd`** in that folder. It:
 
 It needs no admin rights, changes settings for your Windows user only, and never touches `data\`. It's safe to run again.
 
+**"Not digitally signed" errors:** Windows marks downloaded files, and PowerShell may then refuse to run the app's scripts. Always start them through the `.cmd` files (Install, Setup Launcher, Update, Uninstall): those clear the mark first and run the scripts with a per-run exception, without changing any settings. Don't right-click a `.ps1` file and choose "Run with PowerShell". If your organisation requires signed scripts, the `.cmd` files say so; ask IT to allow them, or skip the launcher and run `npm start` in a terminal.
+
 From a terminal, for an unattended install that answers yes to every question:
 
 ```powershell
@@ -48,7 +50,7 @@ Before the first start, copy `data\vault.dat` from the old folder into a `data` 
 
 ### Uninstall
 
-Run `launcher\uninstall.ps1`. It removes the launcher link and the desktop shortcut. Then delete the folder. Copy `data\` first if you might need your notes again.
+Double-click **`Uninstall Notes526.cmd`**. It removes the launcher link and the desktop shortcut. Then delete the folder. Copy `data\` first if you might need your notes again.
 
 ## Run
 
@@ -94,7 +96,7 @@ Requires Node.js 18 or later. There are no dependencies to install.
    Any other open tabs pick up the new page files by themselves, unless you're in the middle of an edit; then they show a **Reload** button.
 3. If the new version changes how notes are stored, your vault is upgraded the first time you unlock it. An encrypted copy of the old file is kept as `data\vault-schemaN-<date>.bak`.
 
-**Rolling back:** run `launcher\rollback.ps1` to restore the previous code from `.previous\`. If the newer version had already upgraded your vault, the older app will refuse to open it, so it can't damage it. In that case either update again, or restore the matching `data\vault-schemaN-*.bak` as `data\vault.dat`.
+**Rolling back:** run `powershell -ExecutionPolicy Bypass -File launcher\rollback.ps1` to restore the previous code from `.previous\`. If the newer version had already upgraded your vault, the older app will refuse to open it, so it can't damage it. In that case either update again, or restore the matching `data\vault-schemaN-*.bak` as `data\vault.dat`.
 
 The release that added recovery codes also changed the file's locking format. Versions without recovery codes report a new-format file as "corrupted", but the file is fine. To go back to one of those versions, restore `data\vault-format1-*.bak` as `data\vault.dat`. Edits made since the upgrade are not in that backup.
 

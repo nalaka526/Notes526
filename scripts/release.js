@@ -21,7 +21,7 @@ const { createZip, readZip } = require('../lib/zip');
 const RELEASE_ITEMS = [
   'server.js', 'package.json', 'README.md',
   'lib', 'public', 'launcher', 'scripts', 'test', 'docs',
-  'Notes526.html', 'Install Notes526.cmd', 'Setup Launcher.cmd', 'Update Notes526.cmd', 'Make Release.cmd',
+  'Notes526.html', 'Install Notes526.cmd', 'Setup Launcher.cmd', 'Update Notes526.cmd', 'Uninstall Notes526.cmd', 'Make Release.cmd',
 ];
 const APP_NAME = 'encrypted-project-notes';
 

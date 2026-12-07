@@ -103,7 +103,7 @@ try {
     Write-Host "  Updated Notes526 $curVersion -> $($new.version)." -ForegroundColor Green
     Write-Host '  Your notes in data\ were not touched.'
     Write-Host "  If the app is open, click 'Restart now' in the banner (or restart it from the launch page)."
-    Write-Host '  To undo: launcher\rollback.ps1'
+    Write-Host '  To undo: powershell -ExecutionPolicy Bypass -File launcher\rollback.ps1'
     Write-Host ''
 }
 finally {
