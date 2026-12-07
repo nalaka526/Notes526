@@ -4,7 +4,7 @@
   "description": "Local, password-protected, encrypted notes organised by project",
   "private": true,
   "license": "AGPL-3.0-only",
-  "repository": "github:nalaka526/Note526",
+  "repository": "github:nalaka526/Notes526",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
