@@ -1,0 +1,30 @@
+# Agent platform configuration for this repository (generated; safe to edit).
+
+runner:
+  default_mode: cloud          # local | cloud (override per issue with label agent:local / agent:cloud)
+  permission_mode: acceptEdits
+  timeout_minutes: 90
+
+checks:
+  commands:                    # the implement stage must make these pass before it finishes
+    - "npm test"
+
+deploy:
+  web: none                   # vercel | railway | none (deploys come from the Git integration on merge)
+  db: none                     # supabase | none (migrations applied by .github/workflows/supabase-migrations.yml)
+  # smoke_url: https://your-app.example.com/api/health
+
+merge:
+  auto: false                    # the agent merges once CI is green and the review agent approves
+  method: squash
+  require_review_agent: true
+  max_changed_files: 40
+  block_paths:                 # PRs touching these wait for a human approval on the dashboard
+    - "supabase/migrations/**"
+    - "prisma/migrations/**"
+    - ".github/**"
+    - "**/.env*"
+    - "**/auth/**"
+
+grooming:
+  require_spec_approval: false
