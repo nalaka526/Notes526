@@ -1,0 +1,27 @@
+# Applies Supabase migrations after they merge to main. Agents never hold these secrets.
+# Secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD. Variable: SUPABASE_PROJECT_ID.
+name: supabase-migrations
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/migrations/**"]
+
+concurrency: supabase-migrations
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production   # add required reviewers to this environment for an extra human gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: supabase link --project-ref "${{ vars.SUPABASE_PROJECT_ID }}"
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      - run: supabase db push
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
