@@ -737,11 +737,14 @@
     };
     // A hidden value is blurred until its eye button (or the blurred area) is clicked.
     // It hides again whenever the list is redrawn.
-    const conceal = (content, v) => {
+    // fill(show), when given, rebuilds the content on each toggle, so a concealed value can be
+    // plain text (no href or title leaking the URL) and become links only once revealed.
+    const conceal = (content, v, fill) => {
       if (!v.hidden) return [content, null];
       content.classList.add('secret', 'concealed');
       const btn = h('button', { type: 'button', class: 'icon-btn reveal-btn' });
       const set = (show) => {
+        if (fill) content.replaceChildren(fill(show));
         content.classList.toggle('concealed', !show);
         content.setAttribute('aria-hidden', show ? 'false' : 'true');
         setIcon(btn, show ? 'eyeOff' : 'eye');
@@ -761,11 +764,13 @@
     };
     const tools = (...btns) => (btns.some(Boolean) ? h('div', { class: 'val-tools' }, btns) : null);
     // Web addresses become links only in the live view, not in the history viewer.
+    // A hidden value stays plain text while concealed and is linked only when revealed.
     const shown = (text) => (withCopy ? linkify(text, q) : highlight(text, q));
+    const fillFor = (text) => (show) => (show ? shown(text) : highlight(text, q));
     const flushKv = () => { if (kvs.length) body.push(h('div', { class: 'kv-table' }, kvs.splice(0))); };
     for (const v of values) {
       if (v.type === 'kv') {
-        const [val, reveal] = conceal(h('span', {}, shown(v.value)), v);
+        const [val, reveal] = conceal(h('span', {}, v.hidden ? null : shown(v.value)), v, fillFor(v.value));
         kvs.push(h('div', { class: 'kv-row' },
           h('div', { class: 'kv-key' }, h('span', {}, highlight(v.key || '—', q)), v.key ? copyBtn(v.key, 'Copy key') : null),
           h('div', { class: 'kv-val' + (v.hidden ? ' is-hidden' : '') }, val, reveal, copyBtn(v.value, 'Copy value'))));
@@ -775,7 +780,7 @@
         body.push(h('div', { class: 'note-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(RichText.toText(v.html), 'Copy note'))));
       } else {
         flushKv();
-        const [val, reveal] = conceal(h('div', {}, shown(v.text)), v);
+        const [val, reveal] = conceal(h('div', {}, v.hidden ? null : shown(v.text)), v, fillFor(v.text));
         body.push(h('div', { class: 'text-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(v.text, 'Copy text'))));
       }
     }

@@ -521,29 +521,52 @@ test('search highlighting works inside and outside detected links; the full URL 
   assert.strictEqual(span.textContent, 'docs at https://docs.example.com/guide');
 });
 
-test('hidden values: a blurred link or icon does not open; the click reveals the value instead', () => {
-  const { renderValues, opened } = load();
-  const root = renderValues([kv('Secret URL', 'https://secret.example.com/token', { hidden: true })]);
-  const secret = root.querySelector('.secret');
-  assert.ok(secret.classList.contains('concealed'));
+// While concealed, nothing may expose the URL: no href (hover status bar, middle-click,
+// "Copy link address"), no title tooltip, no icon.
+const assertNoLeak = (secret, url) => {
+  assert.strictEqual(secret.querySelectorAll('a').length, 0, 'no link while concealed');
+  assert.strictEqual(secret.querySelectorAll('.open-link-btn').length, 0, 'no icon while concealed');
+  const all = [];
+  const walk = (n) => { all.push(n); for (const c of n.children) walk(c); };
+  walk(secret);
+  for (const el of all) {
+    for (const attr of ['href', 'title', 'data-href']) {
+      const val = el.getAttribute(attr);
+      assert.ok(!(val && val.includes(url)), `${el.tagName} ${attr} must not contain the URL`);
+    }
+  }
+};
 
-  const iconEv = fire(secret.querySelector('.open-link-btn'), 'click');
-  assert.ok(iconEv.defaultPrevented);
-  assert.deepStrictEqual(opened, []);
-  assert.ok(!secret.classList.contains('concealed'), 'click revealed the value');
+for (const [name, value] of [['Key/Value', kv('Secret URL', 'token https://secret.example.com/token', { hidden: true })],
+  ['Text', text('token https://secret.example.com/token', { hidden: true })]]) {
+  test(`hidden ${name} values: plain text while concealed, links only after reveal`, () => {
+    const { renderValues, opened } = load();
+    const root = renderValues([value], 'token');
+    const secret = root.querySelector('.secret');
+    const url = 'https://secret.example.com/token';
+    assert.ok(secret.classList.contains('concealed'));
+    assertNoLeak(secret, url);
+    assert.strictEqual(secret.textContent, 'token https://secret.example.com/token');
+    assert.ok(secret.querySelectorAll('mark').length > 0, 'search highlighting still applies while concealed');
 
-  // Hide again, then click the link text itself.
-  fire(root.querySelector('.reveal-btn'), 'click');
-  assert.ok(secret.classList.contains('concealed'));
-  const linkEv = fire(secret.querySelector('a'), 'click');
-  assert.ok(linkEv.defaultPrevented, 'blurred link does not navigate');
-  assert.ok(!secret.classList.contains('concealed'));
+    // Clicking the blurred value reveals it; nothing opens.
+    fire(secret, 'click');
+    assert.ok(!secret.classList.contains('concealed'), 'click revealed the value');
+    assert.deepStrictEqual(opened, []);
+    const a = secret.querySelector('a');
+    assert.strictEqual(a.getAttribute('href'), url);
+    assert.strictEqual(a.getAttribute('title'), url);
+    assert.ok(!fire(a, 'click').defaultPrevented, 'revealed link is left alone');
+    fire(secret.querySelector('.open-link-btn'), 'click');
+    assert.deepStrictEqual(opened, [OPEN_ARGS(url)]);
 
-  // Once revealed, the icon opens the link and the link is left alone.
-  assert.ok(!fire(secret.querySelector('a'), 'click').defaultPrevented);
-  fire(secret.querySelector('.open-link-btn'), 'click');
-  assert.deepStrictEqual(opened, [OPEN_ARGS('https://secret.example.com/token')]);
-});
+    // Hiding again removes the link.
+    fire(root.querySelector('.reveal-btn'), 'click');
+    assert.ok(secret.classList.contains('concealed'));
+    assertNoLeak(secret, url);
+    assert.strictEqual(secret.textContent, 'token https://secret.example.com/token');
+  });
+}
 
 test('history viewer (withCopy=false): no links and no icons', () => {
   const { renderValues } = load();
