@@ -19,6 +19,44 @@
     return /^(https?:\/\/|mailto:)[^\s"<>]+$/i.test(href) ? href : null;
   }
 
+  /** The href if it is a safe http(s) web link (the only kind that gets an "open" icon), else null. */
+  function webHref(raw) {
+    const href = safeHref(raw);
+    return href && /^https?:\/\//i.test(href) ? href : null;
+  }
+
+  const TRAIL = '.,;:!?\'"';
+  const PAIRS = { ')': '(', ']': '[', '}': '{' };
+  const count = (s, c) => s.split(c).length - 1;
+  /**
+   * Finds web addresses in plain text: http(s)://… and www.… (opened as https://).
+   * Returns [{ start, end, href }] where text.slice(start, end) is the address as written.
+   * Trailing punctuation and an unbalanced closing bracket are left out of the link.
+   */
+  function findUrls(text) {
+    const out = [];
+    const s = String(text || '');
+    const re = /(?:https?:\/\/|www\.)[^\s<>"`]+/gi;
+    let m;
+    while ((m = re.exec(s))) {
+      const start = m.index;
+      if (start > 0 && /[\p{L}\p{N}_@.\/:-]/u.test(s[start - 1])) continue; // part of a longer word
+      let url = m[0];
+      for (;;) {
+        const last = url[url.length - 1];
+        if (TRAIL.includes(last)) url = url.slice(0, -1);
+        else if (PAIRS[last] && count(url, PAIRS[last]) < count(url, last)) url = url.slice(0, -1);
+        else break;
+      }
+      const www = /^www\./i.test(url);
+      // Needs a host: "https://" alone or "www.example" (no dot after www.) is not a link.
+      if (www ? !/^www\.[^./?#]+\.[^./?#]/i.test(url) : !/^https?:\/\/[^/?#.]/i.test(url)) continue;
+      const href = webHref(www ? 'https://' + url : url);
+      if (href) out.push({ start, end: start + url.length, href });
+    }
+    return out;
+  }
+
   function cleanInto(src, out) {
     for (const n of Array.from(src.childNodes)) {
       if (n.nodeType === 3) { const t = n.nodeValue.replace(/\u200b/g, ''); if (t) out.appendChild(document.createTextNode(t)); continue; }
@@ -106,7 +144,15 @@
   /** Read-only rendering, with search matches highlighted. */
   function render(html, q) {
     const frag = fragment(html);
-    for (const a of frag.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = a.getAttribute('href'); }
+    for (const a of frag.querySelectorAll('a')) {
+      a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = a.getAttribute('href');
+      const href = webHref(a.getAttribute('href'));
+      if (!href) continue; // mailto: links get no "open" icon
+      const wrap = document.createElement('span');
+      wrap.className = 'link-wrap';
+      a.replaceWith(wrap);
+      wrap.append(a, openIcon(href));
+    }
     if (q) {
       const ql = q.toLowerCase();
       const walker = document.createTreeWalker(frag, NodeFilter.SHOW_TEXT);
@@ -151,6 +197,7 @@
     quote: '<path d="M5 7h5v5H7c0 2 1 3 3 3v2c-3.5 0-5-2.2-5-5V7zM14 7h5v5h-3c0 2 1 3 3 3v2c-3.5 0-5-2.2-5-5V7z"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
     clear: '<path d="M6 5h12M12 5 9 19M4 20 20 4" />',
+    external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
   };
   function svgIcon(name) {
     const NS = 'http://www.w3.org/2000/svg';
@@ -161,6 +208,31 @@
     const doc = new DOMParser().parseFromString(`<svg xmlns="${NS}">${ICONS[name]}</svg>`, 'image/svg+xml');
     for (const c of Array.from(doc.documentElement.childNodes)) svg.appendChild(document.importNode(c, true));
     return svg;
+  }
+
+  const OPEN_LABEL = 'Open link in new tab';
+  /**
+   * Small "Open link in new tab" button. The link it opens is read from data-href at click time,
+   * so the editor can reuse one button for whichever link is hovered.
+   * Inside concealed (blurred) content it does nothing; the click goes on to reveal the value.
+   */
+  function openIcon(href, extraClass) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn open-link-btn' + (extraClass ? ' ' + extraClass : '');
+    btn.title = OPEN_LABEL;
+    btn.setAttribute('aria-label', OPEN_LABEL);
+    btn.dataset.href = href || '';
+    btn.appendChild(svgIcon('external'));
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (btn.closest('.concealed')) return;
+      e.stopPropagation();
+      const url = webHref(btn.dataset.href);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    });
+    btn.addEventListener('dblclick', (e) => e.stopPropagation()); // not "edit entry"
+    return btn;
   }
 
   /**
@@ -199,7 +271,11 @@
       btns[b.cmd] = el;
       bar.appendChild(el);
     }
-    wrap.append(bar, area);
+    // Floating "open link" button. It lives in the wrapper, never in the editable area,
+    // so it can't end up in the saved note.
+    const openBtn = openIcon('', 'rt-open-link');
+    openBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keep the caret and focus
+    wrap.append(bar, area, openBtn);
 
     const exec = (cmd, val) => document.execCommand(cmd, false, val);
     const selInArea = () => {
@@ -326,9 +402,38 @@
     });
     area.addEventListener('click', (e) => { if (e.target.closest('a')) e.preventDefault(); });
 
+    let hideTimer = null;
+    const hideOpen = () => { clearTimeout(hideTimer); hideTimer = null; openBtn.classList.remove('on'); };
+    const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(hideOpen, 300); };
+    const linkAt = (node) => {
+      const a = node && node.closest ? node.closest('a[href]') : null;
+      return a && area.contains(a) && webHref(a.getAttribute('href')) ? a : null;
+    };
+    area.addEventListener('mouseover', (e) => {
+      const a = linkAt(e.target);
+      if (!a) { if (openBtn.classList.contains('on')) hideSoon(); return; }
+      clearTimeout(hideTimer);
+      openBtn.dataset.href = webHref(a.getAttribute('href'));
+      // Just after the end of the link (its last line when it wraps), kept inside the editor.
+      const box = wrap.getBoundingClientRect();
+      const rects = a.getClientRects ? a.getClientRects() : [];
+      const r = rects.length ? rects[rects.length - 1] : a.getBoundingClientRect();
+      const size = 22;
+      const left = Math.max(0, Math.min(r.right - box.left + 2, box.width - size - 2));
+      const top = Math.max(0, r.top - box.top + (r.height - size) / 2);
+      openBtn.style.left = left + 'px';
+      openBtn.style.top = top + 'px';
+      openBtn.classList.add('on');
+    });
+    area.addEventListener('mouseleave', (e) => { if (!(e.relatedTarget && openBtn.contains(e.relatedTarget))) hideSoon(); });
+    openBtn.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+    openBtn.addEventListener('mouseleave', (e) => { if (!linkAt(e.relatedTarget)) hideSoon(); });
+    openBtn.addEventListener('click', hideOpen);
+    for (const t of ['input', 'scroll', 'blur', 'keydown']) area.addEventListener(t, hideOpen);
+
     area.classList.toggle('is-empty', !area.textContent.trim() && !area.querySelector('li'));
     return { el: wrap, focus: () => area.focus() };
   }
 
-  window.RichText = { sanitize, toText, render, fragment, editor, safeHref };
+  window.RichText = { sanitize, toText, render, fragment, editor, safeHref, findUrls, openIcon };
 })();

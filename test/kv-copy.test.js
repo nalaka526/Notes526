@@ -112,7 +112,7 @@ function load({ clipboardFails = false } = {}) {
     },
     toast: (msg, isError) => toasts.push({ msg, isError }),
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-    RichText: { render: (html) => html, toText: (html) => html },
+    RichText: { render: (html) => html, toText: (html) => html, findUrls: () => [], openIcon: () => null },
   };
   const code = [
     "'use strict';",
@@ -121,6 +121,7 @@ function load({ clipboardFails = false } = {}) {
     extractLine('const setIcon = (el, name) =>'),
     extractBlock('function h(tag, props = {}, ...children) {'),
     extractBlock('function highlight(text, q) {'),
+    extractBlock('function linkify(text, q) {'),
     extractBlock('async function copyText(text, btn) {'),
     extractBlock('function renderValues(values, q = \'\', withCopy = true) {'),
     '({ renderValues, ICONS });',
