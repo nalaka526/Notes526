@@ -26,8 +26,14 @@ class Text extends Node {
   constructor(t) { super(); this.nodeType = 3; this.nodeValue = t; }
   get textContent() { return this.nodeValue; }
 }
+// CSSOM style declaration (allowed by the CSP, unlike an inline style attribute).
+class Style {
+  constructor() { this.props = {}; }
+  setProperty(k, v) { this.props[k] = String(v); }
+  getPropertyValue(k) { return this.props[k] || ''; }
+}
 class Element extends Node {
-  constructor(tag) { super(); this.nodeType = 1; this.tagName = tag.toUpperCase(); this.attrs = {}; this.dataset = {}; this.listeners = {}; }
+  constructor(tag) { super(); this.nodeType = 1; this.tagName = tag.toUpperCase(); this.attrs = {}; this.dataset = {}; this.listeners = {}; this.style = new Style(); }
   get className() { return this.attrs.class || ''; }
   set className(v) { this.attrs.class = String(v); }
   get classList() { return { contains: (n) => this.className.split(/\s+/).includes(n) }; }
@@ -102,7 +108,7 @@ test('ACCENTS lists the six themes, Green first', () => {
 });
 
 test('picker: a radiogroup "Colour theme" with one labelled radio button per theme', () => {
-  const { accentPicker } = load();
+  const { accentPicker, ACCENTS } = load();
   const group = accentPicker();
   assert.strictEqual(group.getAttribute('role'), 'radiogroup');
   assert.strictEqual(group.getAttribute('aria-label'), 'Colour theme');
@@ -115,8 +121,15 @@ test('picker: a radiogroup "Colour theme" with one labelled radio button per the
     assert.strictEqual(b.getAttribute('role'), 'radio');
     assert.strictEqual(b.getAttribute('title'), LABELS[i]);
     assert.strictEqual(b.getAttribute('aria-label'), LABELS[i]);
-    assert.match(b.getAttribute('style'), /^--swatch:#[0-9a-f]{6}$/);
+    assert.strictEqual(b.style.getPropertyValue('--swatch'), ACCENTS[i].color);
+    // No inline style attribute: the CSP (style-src 'self') would block it.
+    assert.strictEqual(b.getAttribute('style'), null);
   });
+});
+
+test('picker: the swatch colour is set through CSSOM, never an inline style attribute (CSP)', () => {
+  assert.ok(!/style:\s*`--swatch/.test(APP), 'no style prop passed to h()');
+  assert.match(extractBlock('function accentPicker() {'), /\.style\.setProperty\('--swatch', a\.color\)/);
 });
 
 test('Settings › Appearance shows the Colour heading and picker after the Theme buttons', () => {

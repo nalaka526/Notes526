@@ -213,11 +213,14 @@
     const drawSwatches = () => {
       swatches.replaceChildren(...ACCENTS.map((a) => {
         const on = currentAccent() === a.id;
-        return h('button', {
+        const btn = h('button', {
           type: 'button', role: 'radio', class: 'accent-swatch' + (on ? ' on' : ''), 'aria-checked': String(on),
-          title: a.label, 'aria-label': a.label, style: `--swatch:${a.color}`,
+          title: a.label, 'aria-label': a.label,
           onclick: () => { localStorage.setItem('accent', a.id); applyAccent(); drawSwatches(); },
         }, on ? icon('check') : null);
+        // Set via CSSOM, not a style attribute: the CSP (style-src 'self') blocks inline style attributes.
+        btn.style.setProperty('--swatch', a.color);
+        return btn;
       }));
     };
     drawSwatches();
