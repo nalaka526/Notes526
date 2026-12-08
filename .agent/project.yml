@@ -1,7 +1,7 @@
 # Agent platform configuration for this repository (generated; safe to edit).
 
 runner:
-  default_mode: cloud          # local | cloud (override per issue with label agent:local / agent:cloud)
+  default_mode: local          # local | cloud (override per issue with label agent:local / agent:cloud)
   permission_mode: acceptEdits
   timeout_minutes: 90
 
