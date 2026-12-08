@@ -196,6 +196,34 @@
     applyTheme();
   });
 
+  // Colour themes: an accent palette on top of light/dark mode (CSS rules in styles.css keyed on data-accent).
+  // `color` is the light-mode --accent, used only to fill the swatch.
+  const ACCENTS = [
+    { id: 'green', label: 'Green', color: '#34a865' },
+    { id: 'blue', label: 'Blue', color: '#2f6fd8' },
+    { id: 'purple', label: 'Purple', color: '#7b4fd6' },
+    { id: 'rose', label: 'Rose', color: '#d0386a' },
+    { id: 'orange', label: 'Orange', color: '#b95410' },
+    { id: 'teal', label: 'Teal', color: '#0f8079' },
+  ];
+  function currentAccent() { const a = localStorage.getItem('accent'); return ACCENTS.some((x) => x.id === a) ? a : 'green'; }
+  function applyAccent() { document.documentElement.dataset.accent = currentAccent(); }
+  function accentPicker() {
+    const swatches = h('div', { class: 'accent-swatches', role: 'radiogroup', 'aria-label': 'Colour theme' });
+    const drawSwatches = () => {
+      swatches.replaceChildren(...ACCENTS.map((a) => {
+        const on = currentAccent() === a.id;
+        return h('button', {
+          type: 'button', role: 'radio', class: 'accent-swatch' + (on ? ' on' : ''), 'aria-checked': String(on),
+          title: a.label, 'aria-label': a.label, style: `--swatch:${a.color}`,
+          onclick: () => { localStorage.setItem('accent', a.id); applyAccent(); drawSwatches(); },
+        }, on ? icon('check') : null);
+      }));
+    };
+    drawSwatches();
+    return swatches;
+  }
+
   // ---------- Auth ----------
   function strength(pw) {
     let s = 0;
@@ -1268,7 +1296,10 @@
       { id: 'appearance', label: 'Appearance', body: [
         h('h4', {}, 'Theme'),
         h('p', { class: 'tiny' }, 'System follows your Windows light or dark setting.'),
-        seg] },
+        seg,
+        h('h4', { class: 'settings-gap' }, 'Colour'),
+        h('p', { class: 'tiny' }, 'Accent colour for buttons, highlights and the logo.'),
+        accentPicker()] },
       { id: 'security', label: 'Security', body: [
         h('h4', {}, 'Recovery code'),
         h('p', { class: 'tiny' }, 'A code, shown only once, that lets you set a new password if you forget the current one.'),
@@ -1454,6 +1485,7 @@
 
   // ---------- Boot ----------
   applyTheme();
+  applyAccent();
   (async () => {
     try {
       const s = await api('GET', '/api/status', null, { authCall: true });

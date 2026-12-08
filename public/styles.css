@@ -18,6 +18,7 @@
   --accent-2: #2a9356;
   --accent-soft: #e0f4e7;
   --accent-text: #1f7a45;
+  --accent-grad: #8fd694;
   --danger: #d6455d;
   --danger-soft: #fdecef;
   --ok: #2b8fc9;
@@ -48,6 +49,21 @@
   color-scheme: dark;
 }
 
+/* ---------- Colour themes (Settings › Appearance) ----------
+   Green is the default and uses the values above. Each theme needs a light rule and a
+   compound dark rule, so the dark values win over :root[data-theme="dark"].
+   White on --accent / --accent-2 and --accent-text on --accent-soft are all >= 4.5:1. */
+:root[data-accent="blue"] { --accent: #2f6fd8; --accent-2: #2559b5; --accent-soft: #e3ecfb; --accent-text: #1d4fa3; --accent-grad: #8fb8f0; }
+:root[data-theme="dark"][data-accent="blue"] { --accent: #3a72d9; --accent-2: #2f62c0; --accent-soft: #1a2a45; --accent-text: #9cc0f7; }
+:root[data-accent="purple"] { --accent: #7b4fd6; --accent-2: #6a3fc0; --accent-soft: #ede6fb; --accent-text: #5a32a8; --accent-grad: #c3a6f2; }
+:root[data-theme="dark"][data-accent="purple"] { --accent: #7c55d8; --accent-2: #6c45c4; --accent-soft: #2c2148; --accent-text: #c4adf5; }
+:root[data-accent="rose"] { --accent: #d0386a; --accent-2: #b52c5a; --accent-soft: #fbe5ec; --accent-text: #a3244f; --accent-grad: #f29bb6; }
+:root[data-theme="dark"][data-accent="rose"] { --accent: #cc3a6b; --accent-2: #b02e5c; --accent-soft: #43202d; --accent-text: #f5a9c2; }
+:root[data-accent="orange"] { --accent: #b95410; --accent-2: #a84c10; --accent-soft: #fdebdc; --accent-text: #96420b; --accent-grad: #f5b26b; }
+:root[data-theme="dark"][data-accent="orange"] { --accent: #b65312; --accent-2: #a04810; --accent-soft: #40281a; --accent-text: #f7bd8f; }
+:root[data-accent="teal"] { --accent: #0f8079; --accent-2: #0c6c66; --accent-soft: #dcf3f1; --accent-text: #0b625d; --accent-grad: #7fd6cd; }
+:root[data-theme="dark"][data-accent="teal"] { --accent: #12807a; --accent-2: #0e6d67; --accent-soft: #163a38; --accent-text: #8ee0d8; }
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
@@ -76,7 +92,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .btn:hover { border-color: var(--border-strong); }
 .btn:active { transform: translateY(1px); }
 .btn svg { width: 16px; height: 16px; }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(30,130,70,.25); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px color-mix(in oklab, var(--accent) 25%, transparent); }
 .btn-primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
@@ -134,7 +150,7 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .auth-logo {
   width: 56px; height: 56px; margin: 0 auto; border-radius: 16px;
   display: grid; place-items: center; color: #fff;
-  background: linear-gradient(135deg, var(--accent), #8fd694);
+  background: linear-gradient(135deg, var(--accent), var(--accent-grad));
   box-shadow: 0 8px 24px color-mix(in oklab, var(--accent) 40%, transparent);
 }
 .auth-logo svg { width: 28px; height: 28px; stroke-width: 2; }
@@ -152,7 +168,7 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; padding: 2px 8px 16px; }
 .brand-mark {
   width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #fff;
-  background: linear-gradient(135deg, var(--accent), #8fd694);
+  background: linear-gradient(135deg, var(--accent), var(--accent-grad));
 }
 .brand-mark svg { width: 15px; height: 15px; stroke-width: 2.2; }
 .search input { height: 34px; padding-left: 34px; background-repeat: no-repeat; background-position: 11px center; background-size: 15px; }
@@ -588,6 +604,17 @@ svg.filled { fill: currentColor; }
 .settings-panel .settings-gap { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
 .settings-panel .version-line { text-align: left; margin: 6px 0 0; }
 .settings-panel .seg { margin-bottom: 0; }
+.accent-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.accent-swatch {
+  width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent;
+  display: grid; place-items: center; color: #fff;
+  background: var(--swatch); cursor: pointer; box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow .15s, transform .08s;
+}
+.accent-swatch:hover { transform: scale(1.08); }
+.accent-swatch.on { box-shadow: 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--swatch); }
+.accent-swatch svg { width: 16px; height: 16px; stroke-width: 2.4; }
+.accent-swatch:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
 .location-list { display: grid; gap: 6px; }
 .location-row {
   display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: 8px;
@@ -606,7 +633,7 @@ svg.filled { fill: currentColor; }
 .about-hero { display: flex; gap: 16px; align-items: center; padding: 4px 0 18px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 .about-logo {
   width: 52px; height: 52px; flex: none; border-radius: 15px; display: grid; place-items: center; color: #fff;
-  background: linear-gradient(135deg, var(--accent), #8fd694);
+  background: linear-gradient(135deg, var(--accent), var(--accent-grad));
   box-shadow: 0 6px 18px color-mix(in oklab, var(--accent) 35%, transparent);
 }
 .about-logo svg { width: 26px; height: 26px; }
