@@ -228,14 +228,15 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .kv-row { display: contents; }
 .kv-row > * { padding: 7px 12px; border-top: 1px solid var(--border); min-width: 0; }
 .kv-row:first-child > * { border-top: 0; }
-.kv-key { background: var(--bg-sunken); color: var(--text-2); font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.kv-key { background: var(--bg-sunken); color: var(--text-2); font-size: 13px; font-weight: 550; overflow-wrap: anywhere; display: flex; align-items: flex-start; gap: 8px; }
+.kv-key span { flex: 1; overflow-wrap: anywhere; }
 .kv-val { font-family: var(--mono); font-size: 13px; display: flex; align-items: flex-start; gap: 8px; }
 .kv-val span { flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; padding-top: 1px; }
 .text-val { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 34px 2px 0; color: var(--text); }
 .copy-btn { width: 24px; height: 24px; opacity: 0; flex: none; margin: -2px -4px -2px 0; }
 .copy-btn svg { width: 14px; height: 14px; }
 .text-val .copy-btn { position: absolute; right: 0; top: 0; }
-.kv-val:hover .copy-btn, .text-val:hover .copy-btn, .copy-btn:focus-visible { opacity: 1; }
+.kv-key:hover .copy-btn, .kv-val:hover .copy-btn, .text-val:hover .copy-btn, .copy-btn:focus-visible { opacity: 1; }
 .copy-btn.copied { color: var(--ok); opacity: 1; }
 
 /* ---------- Hidden values ---------- */

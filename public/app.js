@@ -746,7 +746,7 @@
       if (v.type === 'kv') {
         const [val, reveal] = conceal(h('span', {}, highlight(v.value, q)), v);
         kvs.push(h('div', { class: 'kv-row' },
-          h('div', { class: 'kv-key' }, highlight(v.key || '—', q)),
+          h('div', { class: 'kv-key' }, h('span', {}, highlight(v.key || '—', q)), v.key ? copyBtn(v.key, 'Copy key') : null),
           h('div', { class: 'kv-val' + (v.hidden ? ' is-hidden' : '') }, val, reveal, copyBtn(v.value, 'Copy value'))));
       } else if (v.type === 'note') {
         flushKv();
