@@ -372,6 +372,21 @@
     return frag;
   }
 
+  /** Like highlight(), but web addresses become links with an "Open link in new tab" icon. */
+  function linkify(text, q) {
+    const frag = document.createDocumentFragment();
+    let i = 0;
+    for (const u of RichText.findUrls(text)) {
+      frag.append(highlight(text.slice(i, u.start), q));
+      frag.append(h('span', { class: 'link-wrap' },
+        h('a', { href: u.href, target: '_blank', rel: 'noopener noreferrer', title: u.href }, highlight(text.slice(u.start, u.end), q)),
+        RichText.openIcon(u.href)));
+      i = u.end;
+    }
+    frag.append(highlight(text.slice(i), q));
+    return frag;
+  }
+
   function entryMatches(entry, q) {
     if (!q) return true;
     const ql = q.toLowerCase();
@@ -736,15 +751,21 @@
       };
       set(false);
       btn.addEventListener('click', (ev) => { ev.stopPropagation(); set(content.classList.contains('concealed')); });
-      content.addEventListener('click', () => { if (content.classList.contains('concealed')) set(true); });
+      content.addEventListener('click', (ev) => {
+        if (!content.classList.contains('concealed')) return;
+        if (ev.target && ev.target.closest && ev.target.closest('a, .open-link-btn')) ev.preventDefault(); // a blurred link must not open
+        set(true);
+      });
       content.addEventListener('dblclick', (ev) => { if (content.classList.contains('secret')) ev.stopPropagation(); });
       return [content, btn];
     };
     const tools = (...btns) => (btns.some(Boolean) ? h('div', { class: 'val-tools' }, btns) : null);
+    // Web addresses become links only in the live view, not in the history viewer.
+    const shown = (text) => (withCopy ? linkify(text, q) : highlight(text, q));
     const flushKv = () => { if (kvs.length) body.push(h('div', { class: 'kv-table' }, kvs.splice(0))); };
     for (const v of values) {
       if (v.type === 'kv') {
-        const [val, reveal] = conceal(h('span', {}, highlight(v.value, q)), v);
+        const [val, reveal] = conceal(h('span', {}, shown(v.value)), v);
         kvs.push(h('div', { class: 'kv-row' },
           h('div', { class: 'kv-key' }, h('span', {}, highlight(v.key || '—', q)), v.key ? copyBtn(v.key, 'Copy key') : null),
           h('div', { class: 'kv-val' + (v.hidden ? ' is-hidden' : '') }, val, reveal, copyBtn(v.value, 'Copy value'))));
@@ -754,7 +775,7 @@
         body.push(h('div', { class: 'note-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(RichText.toText(v.html), 'Copy note'))));
       } else {
         flushKv();
-        const [val, reveal] = conceal(h('div', {}, highlight(v.text, q)), v);
+        const [val, reveal] = conceal(h('div', {}, shown(v.text)), v);
         body.push(h('div', { class: 'text-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(v.text, 'Copy text'))));
       }
     }
