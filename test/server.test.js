@@ -139,6 +139,140 @@ test('control stop needs the exact local token, then locks and shuts down', asyn
   srv2.close();
 });
 
+// ---------- Auto-lock setting (issue #11) ----------
+const IDLE = 50;
+const wait = (ms = IDLE * 4) => new Promise((r) => setTimeout(r, ms));
+
+async function idleApp() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-idle-'));
+  const srv = createApp({ dataDir: d, kdf: { N: 1024, r: 8, p: 1 }, idleMs: IDLE });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${srv.address().port}`;
+  let c = '';
+  const call = async (method, url, body, useCookie = true) => {
+    const res = await fetch(b + url, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(useCookie && c ? { Cookie: c } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const sc = res.headers.get('set-cookie');
+    if (sc) c = sc.split(';')[0];
+    return { status: res.status, body: await res.json() };
+  };
+  const setup = await call('POST', '/api/setup', { password: 'password123' });
+  return { srv, dir: d, call, recoveryCode: setup.body.recoveryCode };
+}
+
+test('auto-lock: a vault without settings still locks after idleMs', async () => {
+  const { srv, call } = await idleApp();
+  assert.strictEqual((await call('GET', '/api/data')).body.settings, undefined);
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, true);
+  await wait();
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, false);
+  assert.strictEqual((await call('GET', '/api/data')).status, 401);
+  srv.close();
+});
+
+test('auto-lock off: stays unlocked, is saved encrypted and survives lock + unlock', async () => {
+  const { srv, dir, call } = await idleApp();
+  const r = await call('PUT', '/api/settings', { autoLock: false });
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(r.body, { autoLock: false });
+  assert.ok(!fs.readFileSync(path.join(dir, 'vault.dat'), 'utf8').includes('autoLock'), 'stored encrypted');
+
+  await wait();
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, true);
+  assert.strictEqual((await call('GET', '/api/data')).status, 200);
+
+  // Manual lock still locks at once.
+  await call('POST', '/api/lock');
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, false);
+
+  // Unlocking again doesn't start an idle timer.
+  assert.strictEqual((await call('POST', '/api/unlock', { password: 'password123' })).status, 200);
+  assert.strictEqual((await call('GET', '/api/data')).body.settings.autoLock, false);
+  await wait();
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, true);
+  assert.strictEqual((await call('GET', '/api/data')).status, 200);
+  srv.close();
+});
+
+test('auto-lock off: unlocking with the recovery code does not start an idle timer', async () => {
+  const { srv, call, recoveryCode } = await idleApp();
+  await call('PUT', '/api/settings', { autoLock: false });
+  await call('POST', '/api/lock');
+  assert.strictEqual((await call('POST', '/api/recover', { code: recoveryCode, newPassword: 'newpassword1' })).status, 200);
+  await wait();
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, true);
+  assert.strictEqual((await call('GET', '/api/data')).status, 200);
+  srv.close();
+});
+
+test('auto-lock off: shutdown still locks at once', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-idle-'));
+  let stopped = false;
+  const srv = createApp({ dataDir: d, kdf: { N: 1024, r: 8, p: 1 }, idleMs: IDLE, onShutdown: () => { stopped = true; } });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${srv.address().port}`;
+  const json = { 'Content-Type': 'application/json' };
+  const c = (await fetch(b + '/api/setup', { method: 'POST', headers: json, body: JSON.stringify({ password: 'password123' }) })).headers.get('set-cookie').split(';')[0];
+  assert.strictEqual((await fetch(b + '/api/settings', { method: 'PUT', headers: { ...json, Cookie: c }, body: JSON.stringify({ autoLock: false }) })).status, 200);
+  assert.strictEqual((await fetch(b + '/api/shutdown', { method: 'POST', headers: { Cookie: c } })).status, 200);
+  assert.strictEqual((await fetch(b + '/api/data', { headers: { Cookie: c } })).status, 401);
+  await wait(250);
+  assert.ok(stopped);
+  srv.close();
+});
+
+test('auto-lock off: restart still locks at once', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-idle-'));
+  const srv = createApp({ dataDir: d, kdf: { N: 1024, r: 8, p: 1 }, idleMs: IDLE, onRestart: () => {} });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${srv.address().port}`;
+  const json = { 'Content-Type': 'application/json' };
+  const c = (await fetch(b + '/api/setup', { method: 'POST', headers: json, body: JSON.stringify({ password: 'password123' }) })).headers.get('set-cookie').split(';')[0];
+  await fetch(b + '/api/settings', { method: 'PUT', headers: { ...json, Cookie: c }, body: JSON.stringify({ autoLock: false }) });
+  assert.strictEqual((await fetch(b + '/api/restart', { method: 'POST' })).status, 200);
+  assert.strictEqual((await fetch(b + '/api/data', { headers: { Cookie: c } })).status, 401);
+  await wait(250);
+  srv.close();
+});
+
+test('auto-lock back on: starts the idle timer straight away', async () => {
+  const { srv, call } = await idleApp();
+  await call('PUT', '/api/settings', { autoLock: false });
+  await wait();
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, true);
+  const r = await call('PUT', '/api/settings', { autoLock: true });
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(r.body, { autoLock: true });
+  await wait();
+  assert.strictEqual((await call('GET', '/api/status')).body.unlocked, false);
+  assert.strictEqual((await call('GET', '/api/data')).status, 401);
+  srv.close();
+});
+
+test('PUT /api/settings needs a session and changes nothing without one', async () => {
+  const { srv, call } = await idleApp();
+  assert.strictEqual((await call('PUT', '/api/settings', { autoLock: false }, false)).status, 401);
+  assert.strictEqual((await call('GET', '/api/data')).body.settings, undefined);
+  await call('POST', '/api/lock');
+  assert.strictEqual((await call('PUT', '/api/settings', { autoLock: false })).status, 401);
+  srv.close();
+});
+
+test('PUT /api/settings rejects a missing or non-boolean autoLock', async () => {
+  const { srv, call } = await idleApp();
+  await call('PUT', '/api/settings', { autoLock: false });
+  for (const body of [{}, { autoLock: 'no' }, { autoLock: 0 }, { autoLock: null }, { autoLock: 'false' }, null]) {
+    const r = await call('PUT', '/api/settings', body);
+    assert.strictEqual(r.status, 400, JSON.stringify(body));
+    assert.strictEqual(r.body.error, 'autoLock must be true or false');
+  }
+  assert.deepStrictEqual((await call('GET', '/api/data')).body.settings, { autoLock: false });
+  srv.close();
+});
+
 test('info shows where the app runs, only when unlocked', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-info-'));
   const srv = createApp({ dataDir: d, kdf: { N: 1024, r: 8, p: 1 } });
