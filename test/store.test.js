@@ -182,3 +182,14 @@ test('setNotepad truncates to 200000 characters and coerces non-strings', () => 
   assert.strictEqual(s.setNotepad(data, null).html, '');
   assert.strictEqual(s.setNotepad(data, 42).html, '42');
 });
+
+test('auto-lock setting: on by default, saved in data.settings', () => {
+  assert.strictEqual(s.autoLockEnabled({ projects: [] }), true);
+  assert.strictEqual(s.autoLockEnabled(null), true);
+  assert.strictEqual(s.autoLockEnabled({ settings: {} }), true);
+  const data = { projects: [], settings: { other: 1 } };
+  assert.deepStrictEqual(s.setAutoLock(data, false), { other: 1, autoLock: false });
+  assert.strictEqual(s.autoLockEnabled(data), false);
+  s.setAutoLock(data, true);
+  assert.strictEqual(s.autoLockEnabled(data), true);
+});

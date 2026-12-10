@@ -65,18 +65,27 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
     vault.lock();
   }
 
+  // (Re)starts the idle timer, or leaves none running when auto-lock is turned off.
+  function armIdleTimer() {
+    clearTimeout(session.timer);
+    if (store.autoLockEnabled(data)) {
+      session.timer = setTimeout(lock, idleMs);
+      session.timer.unref?.();
+    } else {
+      session.timer = null;
+    }
+  }
+
   function startSession() {
     if (session) clearTimeout(session.timer);
     const token = crypto.randomBytes(32).toString('hex');
-    session = { token, timer: setTimeout(lock, idleMs) };
-    session.timer.unref?.();
+    session = { token, timer: null };
+    armIdleTimer();
     return token;
   }
 
   function touch() {
-    clearTimeout(session.timer);
-    session.timer = setTimeout(lock, idleMs);
-    session.timer.unref?.();
+    armIdleTimer();
   }
 
   function cookieToken(req) {
@@ -244,6 +253,16 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
     ['GET', /^\/api\/notepad$/, (req) => { requireAuth(req); return store.getNotepad(data); }],
     ['PUT', /^\/api\/notepad$/, (req, res, body) => {
       requireAuth(req); const n = store.setNotepad(data, body.html); persist(); return n;
+    }],
+
+    // Vault settings, saved in the encrypted data. autoLock: false keeps the vault open until Lock or Stop.
+    ['PUT', /^\/api\/settings$/, (req, res, body) => {
+      requireAuth(req);
+      if (typeof body?.autoLock !== 'boolean') throw new HttpError(400, 'autoLock must be true or false');
+      const s = store.setAutoLock(data, body.autoLock);
+      persist();
+      armIdleTimer();
+      return s;
     }],
 
     // Where this server runs from (Settings → App). Unlocked sessions only: paths reveal folder names.

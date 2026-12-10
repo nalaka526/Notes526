@@ -1280,7 +1280,9 @@
         fact('Recovery code', st.recovery
           ? 'A second locked copy of the key opens with your recovery code, so a forgotten password can be reset. Keep the code private.'
           : 'Not set up. Without it, a forgotten password means the notes can\'t be opened. Set one up in Settings › Security.'),
-        fact('Key in memory only', `While unlocked the key exists only in the running app. It locks after ${idle} minutes idle, or when you press Lock.`),
+        fact('Key in memory only', state.data?.settings?.autoLock !== false
+          ? `While unlocked the key exists only in the running app. It locks after ${idle} minutes idle, or when you press Lock.`
+          : 'While unlocked the key exists only in the running app. Auto-lock is off, so it only locks when you press Lock or stop the app.'),
         fact('Local only', 'The app listens on 127.0.0.1, so other computers can\'t reach it. Nothing is sent anywhere.'),
         fact('Backups', 'Copying the data folder protects against a lost, damaged or deleted file. A backup opens with the password, or recovery code, that was in use when it was made.')),
       h('h4', { class: 'settings-gap' }, 'Keyboard shortcuts'),
@@ -1293,6 +1295,31 @@
         shortcut(['Ctrl', 'K'], 'Add link in a note')),
       h('p', { class: 'version-line about-foot' }, 'Made with Node.js, no third-party dependencies.'),
     ];
+  }
+
+  // Auto-lock On/Off (Settings › Security). Saved in the vault, so the server enforces it.
+  function autoLockControl() {
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Auto-lock' });
+    const draw = (on) => {
+      seg.replaceChildren(...[[true, 'On'], [false, 'Off']].map(([value, label]) =>
+        h('button', { type: 'button', class: on === value ? 'on' : '', onclick: () => choose(value) }, label)));
+    };
+    const choose = async (autoLock) => {
+      const before = state.data?.settings?.autoLock !== false;
+      if (autoLock === before) return;
+      draw(autoLock);
+      try {
+        const settings = await api('PUT', '/api/settings', { autoLock });
+        if (state.data) state.data.settings = settings;
+        draw(settings.autoLock !== false);
+        toast(autoLock ? 'Auto-lock on' : 'Auto-lock off');
+      } catch (ex) {
+        draw(before);
+        if (ex.status !== 401) toast(ex.message, true);
+      }
+    };
+    draw(state.data?.settings?.autoLock !== false);
+    return seg;
   }
 
   function openSettings() {
@@ -1416,7 +1443,10 @@
         h('p', { class: 'tiny' }, 'Accent colour for buttons, highlights and the logo.'),
         accentPicker()] },
       { id: 'security', label: 'Security', body: [
-        h('h4', {}, 'Recovery code'),
+        h('h4', {}, 'Auto-lock'),
+        h('p', { class: 'tiny' }, `Lock the vault after ${state.serverStatus?.idleMinutes ?? 15} minutes without activity.`),
+        autoLockControl(),
+        h('h4', { class: 'settings-gap' }, 'Recovery code'),
         h('p', { class: 'tiny' }, 'A code, shown only once, that lets you set a new password if you forget the current one.'),
         recoveryBox,
         h('h4', { class: 'settings-gap' }, 'Change password'),
