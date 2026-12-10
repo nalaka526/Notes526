@@ -158,3 +158,27 @@ test('values keep a hidden flag only when set', () => {
   const c = s.duplicateProject(data, p.id);
   assert.strictEqual(c.entries[0].values[0].hidden, true);
 });
+
+test('getNotepad: a vault that never had a notepad reads as empty', () => {
+  assert.deepStrictEqual(s.getNotepad({ projects: [] }), { html: '', updatedAt: null });
+  assert.deepStrictEqual(s.getNotepad({ projects: [], notepad: {} }), { html: '', updatedAt: null });
+});
+
+test('setNotepad stores the html with a fresh ISO updatedAt and round-trips through getNotepad', () => {
+  const data = { projects: [] };
+  const before = Date.now();
+  const n = s.setNotepad(data, '<p><b>hello</b></p>');
+  assert.strictEqual(n.html, '<p><b>hello</b></p>');
+  assert.match(n.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.ok(Date.parse(n.updatedAt) >= before - 1);
+  assert.deepStrictEqual(s.getNotepad(data), { html: '<p><b>hello</b></p>', updatedAt: n.updatedAt });
+  assert.deepStrictEqual(data.projects, [], 'projects untouched');
+});
+
+test('setNotepad truncates to 200000 characters and coerces non-strings', () => {
+  const data = { projects: [] };
+  assert.strictEqual(s.setNotepad(data, 'x'.repeat(200005)).html.length, 200000);
+  assert.strictEqual(s.setNotepad(data, undefined).html, '');
+  assert.strictEqual(s.setNotepad(data, null).html, '');
+  assert.strictEqual(s.setNotepad(data, 42).html, '42');
+});

@@ -74,6 +74,7 @@ Requires Node.js 18 or later. There are no dependencies to install.
 
 - **Dashboard:** after you unlock, you land on a dashboard with stats, a **Favourites** section, and cards for all your projects. Star a project on its card or next to its title to make it a favourite.
 - **Duplicate a project:** use the copy icon next to a project's title or on its dashboard card. The copy gets the project's current entries. Archived entries, version history and the favourite star are not copied.
+- **Notepad:** a single formatted scratch page, opened with **Notepad** in the sidebar under **Dashboard**. Paste or type anything; it is saved automatically about a second after you stop typing (and before you leave the page or lock), and it is encrypted in the vault with everything else, so it is still there after you lock, unlock or restart. It has the same formatting toolbar, shortcuts and paste rules as notes.
 - **Projects → entries → values.** An entry has a header and any number of values: plain *text*, a *key / value* pair, or a formatted *note*.
 - **Hidden values:** in the editor, press the eye button on a value to mark it hidden. It then shows blurred; click its eye button (or the blurred text) to reveal it. It hides again when you leave the project or lock. Copy works without revealing.
 - **Copy a key or a value:** hover a key/value pair to show copy buttons for both the key and the value. On narrow screens they are always visible.

@@ -63,6 +63,7 @@
         <input id="project-search" type="search" placeholder="Filter projects" aria-label="Filter projects" />
       </div>
       <button id="nav-home" class="nav-item" type="button"><span class="nav-ico"></span>Dashboard</button>
+      <button id="nav-notepad" class="nav-item" type="button"><span class="nav-ico"></span>Notepad</button>
       <div class="sidebar-label">
         <span>Projects</span>
         <button id="new-project" class="icon-btn" title="New project (N)" aria-label="New project"></button>
@@ -122,6 +123,17 @@
         </header>
         <p id="sort-hint" class="sort-hint" hidden>Drag entries by the handle (or use the arrows) to reorder, then click <strong>Save order</strong>.</p>
         <section id="entries" class="entries"></section>
+      </div>
+
+      <div id="notepad-view" class="notepad" hidden>
+        <header class="home-head">
+          <div>
+            <p class="eyebrow">Scratch page</p>
+            <h2>Notepad</h2>
+          </div>
+          <p id="notepad-status" class="muted tiny notepad-status" aria-live="polite"></p>
+        </header>
+        <div id="notepad-editor" class="notepad-editor"></div>
       </div>
     </main>
   </div>

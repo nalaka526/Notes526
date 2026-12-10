@@ -240,6 +240,12 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
 
     ['GET', /^\/api\/data$/, (req) => { requireAuth(req); return data; }],
 
+    // The notepad: one formatted scratch page, saved automatically by the page.
+    ['GET', /^\/api\/notepad$/, (req) => { requireAuth(req); return store.getNotepad(data); }],
+    ['PUT', /^\/api\/notepad$/, (req, res, body) => {
+      requireAuth(req); const n = store.setNotepad(data, body.html); persist(); return n;
+    }],
+
     // Where this server runs from (Settings → App). Unlocked sessions only: paths reveal folder names.
     ['GET', /^\/api\/info$/, (req) => {
       requireAuth(req);
