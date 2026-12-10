@@ -159,6 +159,34 @@ test('values keep a hidden flag only when set', () => {
   assert.strictEqual(c.entries[0].values[0].hidden, true);
 });
 
+test('getNotepad: a vault that never had a notepad reads as empty', () => {
+  assert.deepStrictEqual(s.getNotepad({ projects: [] }), { html: '', updatedAt: null });
+  assert.deepStrictEqual(s.getNotepad({ projects: [], notepad: {} }), { html: '', updatedAt: null });
+});
+
+test('setNotepad stores the html with a fresh ISO updatedAt and round-trips through getNotepad', () => {
+  const data = { projects: [] };
+  const before = Date.now();
+  const n = s.setNotepad(data, '<p><b>hello</b></p>');
+  assert.strictEqual(n.html, '<p><b>hello</b></p>');
+  assert.match(n.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.ok(Date.parse(n.updatedAt) >= before - 1);
+  assert.deepStrictEqual(s.getNotepad(data), { html: '<p><b>hello</b></p>', updatedAt: n.updatedAt });
+  assert.deepStrictEqual(data.projects, [], 'projects untouched');
+});
+
+test('setNotepad rejects content over 200000 characters (never truncates) and coerces non-strings', () => {
+  const data = { projects: [] };
+  assert.strictEqual(s.NOTEPAD_MAX, 200000);
+  const kept = s.setNotepad(data, '<p>kept</p>');
+  assert.throws(() => s.setNotepad(data, 'x'.repeat(200001)), /TOO_LONG/);
+  assert.deepStrictEqual(data.notepad, kept, 'the saved notepad is left unchanged');
+  assert.strictEqual(s.setNotepad(data, 'x'.repeat(200000)).html.length, 200000, 'exactly at the limit is fine');
+  assert.strictEqual(s.setNotepad(data, undefined).html, '');
+  assert.strictEqual(s.setNotepad(data, null).html, '');
+  assert.strictEqual(s.setNotepad(data, 42).html, '42');
+});
+
 test('auto-lock setting: on by default, saved in data.settings', () => {
   assert.strictEqual(s.autoLockEnabled({ projects: [] }), true);
   assert.strictEqual(s.autoLockEnabled(null), true);

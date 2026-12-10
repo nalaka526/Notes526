@@ -287,3 +287,131 @@ test('info shows where the app runs, only when unlocked', async () => {
   assert.strictEqual(info.pid, process.pid);
   srv.close();
 });
+
+// ---------- Notepad (issue #12) ----------
+async function startApp(d) {
+  const srv = createApp({ dataDir: d, kdf: { N: 1024, r: 8, p: 1 } });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${srv.address().port}`;
+  let c = '';
+  const call = async (method, url, body, headers = {}) => {
+    const res = await fetch(b + url, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(c ? { Cookie: c } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const sc = res.headers.get('set-cookie');
+    if (sc) c = sc.split(';')[0];
+    return { status: res.status, body: await res.json() };
+  };
+  return { srv, call, base: b };
+}
+
+test('notepad: 401 when locked, empty by default, PUT then GET round-trips', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-'));
+  const { srv, call } = await startApp(d);
+  try {
+    assert.strictEqual((await call('GET', '/api/notepad')).status, 401);
+    assert.strictEqual((await call('PUT', '/api/notepad', { html: '<p>x</p>' })).status, 401);
+    assert.strictEqual((await call('POST', '/api/setup', { password: 'password123' })).status, 200);
+
+    // A vault that has never had a notepad.
+    const empty = await call('GET', '/api/notepad');
+    assert.strictEqual(empty.status, 200);
+    assert.deepStrictEqual(empty.body, { html: '', updatedAt: null });
+
+    const html = '<h3>Title</h3><p><b>bold</b> <a href="https://example.com">link</a></p><ul><li>one</li></ul>';
+    const t0 = Date.now();
+    const put = await call('PUT', '/api/notepad', { html });
+    assert.strictEqual(put.status, 200);
+    assert.strictEqual(put.body.html, html);
+    assert.ok(Date.parse(put.body.updatedAt) >= t0 - 1000);
+    assert.strictEqual(new Date(put.body.updatedAt).toISOString(), put.body.updatedAt);
+    assert.deepStrictEqual((await call('GET', '/api/notepad')).body, put.body);
+    // /api/data carries it too (the page reads it from there at unlock).
+    assert.deepStrictEqual((await call('GET', '/api/data')).body.notepad, put.body);
+
+    // Over 200000 characters is rejected, never cut short; the saved notepad is unchanged.
+    const big = await call('PUT', '/api/notepad', { html: 'y'.repeat(200001) });
+    assert.strictEqual(big.status, 413);
+    assert.match(big.body.error, /Too long to save/);
+    assert.deepStrictEqual((await call('GET', '/api/notepad')).body, put.body);
+    // Exactly at the limit is fine.
+    const max = await call('PUT', '/api/notepad', { html: 'y'.repeat(200000) });
+    assert.strictEqual(max.status, 200);
+    assert.strictEqual(max.body.html.length, 200000);
+    // Non-string input is stored as a string.
+    assert.strictEqual((await call('PUT', '/api/notepad', {})).body.html, '');
+
+    // Locked again: both routes refuse.
+    await call('POST', '/api/lock');
+    assert.strictEqual((await call('GET', '/api/notepad')).status, 401);
+    assert.strictEqual((await call('PUT', '/api/notepad', { html: 'z' })).status, 401);
+  } finally { srv.close(); }
+});
+
+test('notepad: survives lock/unlock and a server restart, encrypted on disk', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-keep-'));
+  const html = '<p>pasted-secret-notepad-text <i>with formatting</i></p>';
+  const a = await startApp(d);
+  try {
+    await a.call('POST', '/api/setup', { password: 'password123' });
+    await a.call('PUT', '/api/notepad', { html });
+    await a.call('POST', '/api/lock');
+    assert.strictEqual((await a.call('POST', '/api/unlock', { password: 'password123' })).status, 200);
+    assert.strictEqual((await a.call('GET', '/api/notepad')).body.html, html);
+  } finally { a.srv.close(); }
+
+  // Nothing in the data folder holds the text in plaintext.
+  for (const f of fs.readdirSync(d)) {
+    const buf = fs.readFileSync(path.join(d, f));
+    assert.ok(!buf.toString('utf8').includes('pasted-secret-notepad-text'), `${f} leaks the notepad`);
+  }
+
+  // A fresh server process on the same data folder (restart / update).
+  const b = await startApp(d);
+  try {
+    assert.strictEqual((await b.call('GET', '/api/notepad')).status, 401);
+    await b.call('POST', '/api/unlock', { password: 'password123' });
+    assert.strictEqual((await b.call('GET', '/api/notepad')).body.html, html);
+  } finally { b.srv.close(); }
+});
+
+test('notepad: a schema-3 vault without a notepad opens without a migration backup', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-old-'));
+  const a = await startApp(d);
+  let project;
+  try {
+    await a.call('POST', '/api/setup', { password: 'password123' });
+    project = (await a.call('POST', '/api/projects', { name: 'Old' })).body;
+    await a.call('POST', `/api/projects/${project.id}/entries`, { header: 'E', values: [{ type: 'text', text: 'keep me' }] });
+    const data = (await a.call('GET', '/api/data')).body;
+    assert.strictEqual(data.schemaVersion, 3);
+    assert.ok(!('notepad' in data), 'the previous version had no notepad field');
+  } finally { a.srv.close(); }
+
+  const b = await startApp(d);
+  try {
+    assert.strictEqual((await b.call('POST', '/api/unlock', { password: 'password123' })).status, 200);
+    assert.deepStrictEqual((await b.call('GET', '/api/notepad')).body, { html: '', updatedAt: null });
+    const data = (await b.call('GET', '/api/data')).body;
+    assert.ok(!('notepad' in data), 'reading does not add the field');
+    assert.strictEqual(data.schemaVersion, 3);
+    assert.strictEqual(data.projects[0].id, project.id);
+    assert.strictEqual(data.projects[0].entries[0].values[0].text, 'keep me');
+    assert.deepStrictEqual(fs.readdirSync(d).filter((f) => f.startsWith('vault-schema')), []);
+  } finally { b.srv.close(); }
+});
+
+test('notepad: PUT from a foreign Origin is rejected', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-csrf-'));
+  const { srv, call } = await startApp(d);
+  try {
+    await call('POST', '/api/setup', { password: 'password123' });
+    await call('PUT', '/api/notepad', { html: 'mine' });
+    const res = await call('PUT', '/api/notepad', { html: 'evil' }, { Origin: 'http://evil.example' });
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual((await call('GET', '/api/notepad', null, { Origin: 'https://evil.example' })).status, 403);
+    assert.strictEqual((await call('GET', '/api/notepad')).body.html, 'mine');
+  } finally { srv.close(); }
+});

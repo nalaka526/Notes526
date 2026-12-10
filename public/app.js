@@ -29,6 +29,7 @@
     history: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
     alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>',
+    notepad: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 10h8M8 14h8M8 18h5"/></svg>',
   };
   const icon = (name) => { const t = document.createElement('template'); t.innerHTML = ICONS[name]; return t.content.firstChild; };
   const setIcon = (el, name) => { el.replaceChildren(icon(name)); };
@@ -59,11 +60,15 @@
     entryQuery: '',
     projectQuery: '',
     authMode: 'unlock',
-    view: 'home',        // 'home' | 'project'
+    view: 'home',        // 'home' | 'project' | 'notepad'
     sorting: false,
     sortDirty: false,
     showArchivedEntries: false,
     showArchivedProjects: false,
+    notepad: null,         // { html, updatedAt } as last saved
+    notepadPending: null,  // html typed but not saved yet
+    notepadError: null,    // message of the last failed save
+    notepadEditor: null,   // the mounted RichText editor (kept across renders)
   };
 
   // ---------- API ----------
@@ -243,6 +248,7 @@
     state.data = null;
     state.editing = null; state.draft = null; state.dirty = false;
     state.sorting = false; state.sortDirty = false;
+    resetNotepad(null);
     closeModal(null);
     $('app').hidden = true;
     $('auth').hidden = false;
@@ -352,6 +358,7 @@
 
   async function enterApp() {
     state.data = await api('GET', '/api/data');
+    resetNotepad(state.data.notepad);
     $('auth').hidden = true;
     $('app').hidden = false;
     if (!state.data.projects.find((p) => p.id === state.projectId)) state.projectId = null;
@@ -362,6 +369,7 @@
 
   async function lockNow() {
     if (state.dirty && !(await confirmDialog('Discard changes?', 'You have an unsaved entry. Lock anyway?', 'Lock'))) return;
+    await flushNotepad();
     try { await api('POST', '/api/lock', null, { authCall: true }); } catch { /* ignore */ }
     showAuth('unlock');
   }
@@ -456,6 +464,7 @@
   // ---------- Navigation ----------
   async function openProject(id) {
     if (state.view === 'project' && id === state.projectId) return;
+    if (state.view === 'notepad') await flushNotepad();
     if (!(await guardDirty())) return;
     state.editing = null; state.draft = null;
     state.view = 'project';
@@ -470,10 +479,21 @@
 
   async function goHome() {
     if (state.view === 'home') return;
+    if (state.view === 'notepad') await flushNotepad();
     if (!(await guardDirty())) return;
     state.editing = null; state.draft = null;
     state.view = 'home';
     render();
+  }
+
+  async function openNotepad() {
+    if (state.view === 'notepad') return;
+    if (!(await guardDirty())) return;
+    state.editing = null; state.draft = null;
+    state.view = 'notepad';
+    render();
+    $('app').querySelector('.main').scrollTop = 0;
+    setTimeout(() => state.notepadEditor?.focus(), 20);
   }
 
   async function toggleFavorite(p) {
@@ -529,10 +549,17 @@
 
   function renderSidebarNav() {
     $('nav-home').classList.toggle('active', state.view === 'home');
+    $('nav-notepad').classList.toggle('active', state.view === 'notepad');
   }
 
   function renderMain() {
     renderSidebarNav();
+    $('notepad-view').hidden = state.view !== 'notepad';
+    if (state.view === 'notepad') {
+      $('home-view').hidden = true;
+      $('project-view').hidden = true;
+      return renderNotepad();
+    }
     const p = project();
     if (state.view === 'project' && !p) state.view = 'home';
     $('home-view').hidden = state.view !== 'home';
@@ -622,6 +649,105 @@
       h('p', { class: 'card-meta' }, `${n} ${n === 1 ? 'entry' : 'entries'} · ${relTime(p.updatedAt)}`),
       preview.length ? h('ul', { class: 'card-preview' }, preview) : h('p', { class: 'card-empty' }, 'No entries yet'));
     return card;
+  }
+
+  // ---------- Notepad ----------
+  // One formatted scratch page, saved automatically about a second after the last change.
+  const NOTEPAD_DELAY = 1000;
+  let notepadTimer = null;
+  let notepadSaving = null;   // the save in flight (only one at a time)
+  let notepadSession = 0;     // bumped on lock/unlock so a late save can't touch the next session
+
+  /** Forgets the notepad of the previous session; `saved` is data.notepad from /api/data. */
+  function resetNotepad(saved) {
+    clearTimeout(notepadTimer); notepadTimer = null;
+    notepadSession++;
+    state.notepad = saved ? { html: saved.html || '', updatedAt: saved.updatedAt || null } : { html: '', updatedAt: null };
+    state.notepadPending = null;
+    state.notepadError = null;
+    state.notepadEditor = null;
+    $('notepad-editor').replaceChildren();
+    $('notepad-status').textContent = '';
+  }
+
+  const notepadBusy = () => state.notepadPending != null || !!notepadSaving;
+
+  function renderNotepad() {
+    // Built once per session and kept mounted, so re-renders never move the caret.
+    if (!state.notepadEditor) {
+      state.notepadEditor = RichText.editor({
+        html: state.notepad.html,
+        placeholder: 'Paste or write anything…',
+        onChange: queueNotepadSave,
+        askLink: (cur) => promptDialog(cur ? 'Edit link' : 'Add link', 'Web address (leave empty to remove the link)', cur || '', 'Apply'),
+      });
+      $('notepad-editor').replaceChildren(state.notepadEditor.el);
+    }
+    renderNotepadStatus();
+  }
+
+  function renderNotepadStatus() {
+    const el = $('notepad-status');
+    const failed = !!state.notepadError && !notepadSaving;
+    el.classList.toggle('failed', failed);
+    el.title = '';
+    if (failed) el.textContent = `Not saved: ${state.notepadError}`;
+    else if (notepadBusy()) el.textContent = 'Saving…';
+    else if (state.notepad.updatedAt) { el.textContent = `Saved · ${relTime(state.notepad.updatedAt)}`; el.title = new Date(state.notepad.updatedAt).toLocaleString(); }
+    else el.textContent = 'Saved automatically as you type';
+  }
+
+  function queueNotepadSave(html) {
+    state.notepadPending = html;
+    state.notepadError = null;
+    clearTimeout(notepadTimer);
+    notepadTimer = setTimeout(() => { notepadTimer = null; saveNotepad(); }, NOTEPAD_DELAY);
+    renderNotepadStatus();
+  }
+
+  // Same limit as the server. RichText.sanitize() cuts its input at this length, so the editor's
+  // own content is measured here: too-long content is never sent cut short and reported as saved.
+  const NOTEPAD_MAX = 200000;
+  const notepadTooLong = () => {
+    const area = state.notepadEditor?.el.querySelector('.rt-area');
+    return String(area?.innerHTML || '').length > NOTEPAD_MAX;
+  };
+
+  async function saveNotepad() {
+    while (notepadSaving) await notepadSaving; // a newer change waits for the save in flight
+    if (state.notepadPending == null) return;
+    if (notepadTooLong()) {
+      // Keep the change pending (and the tab-close guard on) so the user can shorten it.
+      state.notepadError = `Too long to save: the notepad is limited to ${NOTEPAD_MAX.toLocaleString('en-US')} characters of formatted text. Remove some text.`;
+      toast(state.notepadError, true);
+      renderNotepadStatus();
+      return;
+    }
+    const html = state.notepadPending;
+    const session = notepadSession;
+    notepadSaving = (async () => {
+      try {
+        const saved = await api('PUT', '/api/notepad', { html: RichText.sanitize(html) });
+        if (session !== notepadSession) return;
+        state.notepad = saved;
+        if (state.notepadPending === html) state.notepadPending = null;
+      } catch (err) {
+        if (session !== notepadSession) return;
+        state.notepadError = err.message;
+        if (err.status !== 401) toast(err.message, true);
+      }
+    })();
+    renderNotepadStatus();
+    try { await notepadSaving; } finally {
+      notepadSaving = null;
+      if (session === notepadSession && state.notepad) renderNotepadStatus();
+    }
+  }
+
+  /** Saves a change still waiting for its timer (before leaving the notepad or locking). */
+  async function flushNotepad() {
+    if (notepadTimer) { clearTimeout(notepadTimer); notepadTimer = null; }
+    if (notepadBusy()) await saveNotepad();
   }
 
   // ---------- Sorting ----------
@@ -1137,6 +1263,7 @@
 
   async function stopApp() {
     if (state.dirty && !(await confirmDialog('Discard changes?', 'You have an unsaved entry. Stop anyway?', 'Stop'))) return;
+    await flushNotepad();
     try { await api('POST', '/api/shutdown'); } catch { /* server may already be gone */ }
     closeModal(null);
     state.data = null; state.dirty = false;
@@ -1393,6 +1520,7 @@
   document.querySelector('.update-ico').replaceChildren(icon('alert'));
   document.querySelectorAll('.ico-plus').forEach((el) => el.replaceChildren(icon('plus')));
   document.querySelector('#nav-home .nav-ico').replaceChildren(icon('home'));
+  document.querySelector('#nav-notepad .nav-ico').replaceChildren(icon('notepad'));
   document.querySelector('.section-ico.star').replaceChildren(icon('starFill'));
   document.querySelector('.section-ico:not(.star)').replaceChildren(icon('folder'));
   document.querySelector('.ico-sort').replaceChildren(icon('sort'));
@@ -1401,6 +1529,7 @@
   $('new-project').addEventListener('click', newProject);
   $('home-new-project').addEventListener('click', newProject);
   $('nav-home').addEventListener('click', goHome);
+  $('nav-notepad').addEventListener('click', openNotepad);
   document.querySelector('.brand').addEventListener('click', goHome);
   $('fav-project').addEventListener('click', () => { const p = project(); if (p) toggleFavorite(p); });
   $('sort-entries').addEventListener('click', onSortClick);
@@ -1421,7 +1550,8 @@
       return;
     }
     if ($('app').hidden) return;
-    const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
+    // Formatted editors (notes, the notepad) are contenteditable, not INPUT/TEXTAREA.
+    const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); lockNow(); return; }
     if (typing) {
       if (e.key === 'Escape' && document.activeElement.type === 'search') { document.activeElement.value = ''; document.activeElement.dispatchEvent(new Event('input')); document.activeElement.blur(); }
@@ -1432,7 +1562,7 @@
     else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && state.view === 'project' && !state.sorting && project()) { e.preventDefault(); startEdit(null); }
   });
 
-  window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (state.dirty || notepadBusy()) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---------- Updates ----------
   // boot: what this page loaded with. If the server's page files change later, this tab is stale.
@@ -1448,7 +1578,7 @@
     $('update-banner').hidden = false;
   }
 
-  const safeToReload = () => !state.dirty && !state.sorting && $('modal').hidden;
+  const safeToReload = () => !state.dirty && !state.sorting && !notepadBusy() && $('modal').hidden;
 
   function handleStatus(s) {
     state.serverStatus = s;
@@ -1480,6 +1610,7 @@
 
   async function restartNow() {
     if (!(await guardDirty())) return;
+    await flushNotepad();
     restarting = true;
     const btn = $('update-action');
     btn.disabled = true;
