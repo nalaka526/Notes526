@@ -158,3 +158,14 @@ test('values keep a hidden flag only when set', () => {
   const c = s.duplicateProject(data, p.id);
   assert.strictEqual(c.entries[0].values[0].hidden, true);
 });
+
+test('auto-lock setting: on by default, saved in data.settings', () => {
+  assert.strictEqual(s.autoLockEnabled({ projects: [] }), true);
+  assert.strictEqual(s.autoLockEnabled(null), true);
+  assert.strictEqual(s.autoLockEnabled({ settings: {} }), true);
+  const data = { projects: [], settings: { other: 1 } };
+  assert.deepStrictEqual(s.setAutoLock(data, false), { other: 1, autoLock: false });
+  assert.strictEqual(s.autoLockEnabled(data), false);
+  s.setAutoLock(data, true);
+  assert.strictEqual(s.autoLockEnabled(data), true);
+});
