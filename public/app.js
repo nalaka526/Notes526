@@ -705,9 +705,24 @@
     renderNotepadStatus();
   }
 
+  // Same limit as the server. RichText.sanitize() cuts its input at this length, so the editor's
+  // own content is measured here: too-long content is never sent cut short and reported as saved.
+  const NOTEPAD_MAX = 200000;
+  const notepadTooLong = () => {
+    const area = state.notepadEditor?.el.querySelector('.rt-area');
+    return String(area?.innerHTML || '').length > NOTEPAD_MAX;
+  };
+
   async function saveNotepad() {
     while (notepadSaving) await notepadSaving; // a newer change waits for the save in flight
     if (state.notepadPending == null) return;
+    if (notepadTooLong()) {
+      // Keep the change pending (and the tab-close guard on) so the user can shorten it.
+      state.notepadError = `Too long to save: the notepad is limited to ${NOTEPAD_MAX.toLocaleString('en-US')} characters of formatted text. Remove some text.`;
+      toast(state.notepadError, true);
+      renderNotepadStatus();
+      return;
+    }
     const html = state.notepadPending;
     const session = notepadSession;
     notepadSaving = (async () => {

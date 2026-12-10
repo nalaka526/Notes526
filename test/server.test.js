@@ -331,9 +331,15 @@ test('notepad: 401 when locked, empty by default, PUT then GET round-trips', asy
     // /api/data carries it too (the page reads it from there at unlock).
     assert.deepStrictEqual((await call('GET', '/api/data')).body.notepad, put.body);
 
-    // Truncated to 200000 characters, like note values.
-    const big = await call('PUT', '/api/notepad', { html: 'y'.repeat(200010) });
-    assert.strictEqual(big.body.html.length, 200000);
+    // Over 200000 characters is rejected, never cut short; the saved notepad is unchanged.
+    const big = await call('PUT', '/api/notepad', { html: 'y'.repeat(200001) });
+    assert.strictEqual(big.status, 413);
+    assert.match(big.body.error, /Too long to save/);
+    assert.deepStrictEqual((await call('GET', '/api/notepad')).body, put.body);
+    // Exactly at the limit is fine.
+    const max = await call('PUT', '/api/notepad', { html: 'y'.repeat(200000) });
+    assert.strictEqual(max.status, 200);
+    assert.strictEqual(max.body.html.length, 200000);
     // Non-string input is stored as a string.
     assert.strictEqual((await call('PUT', '/api/notepad', {})).body.html, '');
 

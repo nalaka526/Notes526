@@ -252,7 +252,13 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
     // The notepad: one formatted scratch page, saved automatically by the page.
     ['GET', /^\/api\/notepad$/, (req) => { requireAuth(req); return store.getNotepad(data); }],
     ['PUT', /^\/api\/notepad$/, (req, res, body) => {
-      requireAuth(req); const n = store.setNotepad(data, body.html); persist(); return n;
+      requireAuth(req);
+      let n;
+      try { n = store.setNotepad(data, body?.html); } catch (e) {
+        if (e.message === 'TOO_LONG') throw new HttpError(413, `Too long to save: the notepad is limited to ${store.NOTEPAD_MAX.toLocaleString('en-US')} characters of formatted text. Remove some text.`);
+        throw e;
+      }
+      persist(); return n;
     }],
 
     // Vault settings, saved in the encrypted data. autoLock: false keeps the vault open until Lock or Stop.

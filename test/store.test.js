@@ -175,9 +175,13 @@ test('setNotepad stores the html with a fresh ISO updatedAt and round-trips thro
   assert.deepStrictEqual(data.projects, [], 'projects untouched');
 });
 
-test('setNotepad truncates to 200000 characters and coerces non-strings', () => {
+test('setNotepad rejects content over 200000 characters (never truncates) and coerces non-strings', () => {
   const data = { projects: [] };
-  assert.strictEqual(s.setNotepad(data, 'x'.repeat(200005)).html.length, 200000);
+  assert.strictEqual(s.NOTEPAD_MAX, 200000);
+  const kept = s.setNotepad(data, '<p>kept</p>');
+  assert.throws(() => s.setNotepad(data, 'x'.repeat(200001)), /TOO_LONG/);
+  assert.deepStrictEqual(data.notepad, kept, 'the saved notepad is left unchanged');
+  assert.strictEqual(s.setNotepad(data, 'x'.repeat(200000)).html.length, 200000, 'exactly at the limit is fine');
   assert.strictEqual(s.setNotepad(data, undefined).html, '');
   assert.strictEqual(s.setNotepad(data, null).html, '');
   assert.strictEqual(s.setNotepad(data, 42).html, '42');

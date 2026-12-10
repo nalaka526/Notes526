@@ -314,6 +314,54 @@ test('a 401 during save shows no extra error toast (api() already shows the unlo
   assert.deepStrictEqual(t.toasts, []);
 });
 
+test('an oversized notepad is not sent cut short: it shows "Not saved" and keeps the change', async () => {
+  const t = load();
+  t.resetNotepad(null);
+  await t.openNotepad();
+  // The editor holds more than the limit; RichText.sanitize() would have cut what onChange receives.
+  let inner = '<p>' + 'x'.repeat(200000) + '</p>';
+  t.editors[0].el.querySelector = (sel) => (sel === '.rt-area' ? { innerHTML: inner } : null);
+  const fire = () => { const e = { prevented: false, preventDefault() { this.prevented = true; } }; t.window.listeners.beforeunload[0](e); return e.prevented; };
+  t.editors[0].opts.onChange('<p>' + 'x'.repeat(199993) + '</p>');
+  t.tick(1000);
+  await flush();
+  assert.strictEqual(notepadPuts(t.calls).length, 0, 'nothing is sent');
+  assert.match(t.$('notepad-status').textContent, /^Not saved: Too long to save: the notepad is limited to 200,000 characters/);
+  assert.strictEqual(t.$('notepad-status').classList.contains('failed'), true);
+  assert.strictEqual(t.toasts.length, 1);
+  assert.strictEqual(t.toasts[0].err, true);
+  assert.ok(t.notepadBusy(), 'the change stays pending');
+  assert.strictEqual(fire(), true, 'closing the tab is still guarded');
+  await t.goHome();
+  assert.strictEqual(notepadPuts(t.calls).length, 0, 'leaving does not send it cut short either');
+
+  // After shortening, it saves normally.
+  await t.openNotepad();
+  inner = '<p>short</p>';
+  t.editors[0].opts.onChange(inner);
+  t.tick(1000);
+  await flush();
+  assert.strictEqual(notepadPuts(t.calls).length, 1);
+  assert.strictEqual(t.state.notepad.html, '<p>short</p>');
+  assert.strictEqual(t.$('notepad-status').textContent, 'Saved · just now');
+});
+
+test('a 413 from the server (content too long) shows "Not saved" and keeps the change', async () => {
+  const t = load();
+  t.resetNotepad(null);
+  await t.openNotepad();
+  t.env.respond = () => Promise.reject(Object.assign(new Error('Too long to save: the notepad is limited to 200,000 characters of formatted text. Remove some text.'), { status: 413 }));
+  t.editors[0].opts.onChange('<p>big</p>');
+  t.tick(1000);
+  await flush();
+  assert.strictEqual(notepadPuts(t.calls).length, 1);
+  assert.match(t.$('notepad-status').textContent, /^Not saved: Too long to save/);
+  assert.strictEqual(t.$('notepad-status').classList.contains('failed'), true);
+  assert.strictEqual(t.toasts.length, 1);
+  assert.strictEqual(t.state.notepadPending, '<p>big</p>');
+  assert.strictEqual(t.state.notepad.html, '', 'not reported as saved');
+});
+
 // ---------- Flush on leave / lock ----------
 test('leaving the Notepad saves a pending change at once', async () => {
   for (const leave of [(t) => t.goHome(), (t) => t.openProject('p1')]) {
