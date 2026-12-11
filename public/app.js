@@ -1551,7 +1551,10 @@
     }
     if ($('app').hidden) return;
     // Formatted editors (notes, the notepad) are contenteditable, not INPUT/TEXTAREA.
-    const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable;
+    // Check the event target too: activeElement can be stale or an ancestor of the edited node.
+    const isField = (el) => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || !!el.isContentEditable
+      || !!el.closest?.('[contenteditable="true"], [contenteditable=""]'));
+    const typing = isField(e.target) || isField(document.activeElement);
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); lockNow(); return; }
     if (typing) {
       if (e.key === 'Escape' && document.activeElement.type === 'search') { document.activeElement.value = ''; document.activeElement.dispatchEvent(new Event('input')); document.activeElement.blur(); }
@@ -1559,7 +1562,8 @@
     }
     if (e.key === '/') { e.preventDefault(); $('entry-search').focus(); }
     else if (e.key === 'Escape' && state.sorting) { cancelSort(); }
-    else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && state.view === 'project' && !state.sorting && project()) { e.preventDefault(); startEdit(null); }
+    // Not while an entry editor is open: a stray N would ask to discard the edits.
+    else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && !state.editing && state.view === 'project' && !state.sorting && project()) { e.preventDefault(); startEdit(null); }
   });
 
   window.addEventListener('beforeunload', (e) => { if (state.dirty || notepadBusy()) { e.preventDefault(); e.returnValue = ''; } });

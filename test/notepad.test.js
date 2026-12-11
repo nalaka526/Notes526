@@ -453,12 +453,80 @@ test('showAuth and enterApp reset the notepad state', () => {
 });
 
 // ---------- Keyboard ----------
-function key(t, k, active) {
+function key(t, k, active, { target, ctrlKey = false } = {}) {
   t.document.activeElement = active;
-  const e = { key: k, ctrlKey: false, metaKey: false, prevented: false, preventDefault() { this.prevented = true; } };
+  const e = { key: k, target, ctrlKey, metaKey: false, prevented: false, preventDefault() { this.prevented = true; } };
   t.document.listeners.keydown[0](e);
   return e;
 }
+
+function projectView() {
+  const t = load({ view: 'project' });
+  t.$('modal').hidden = true;
+  t.$('app').hidden = false;
+  t.state.data.projects.push({ id: 'p1', name: 'P', entries: [] });
+  t.state.projectId = 'p1';
+  return t;
+}
+const BODY = { tagName: 'BODY', isContentEditable: false };
+
+test('typing "n" in entry editor fields (note, header, key/value, text, select) does not start a new entry', () => {
+  const t = projectView();
+  t.state.editing = 'e1';
+  t.state.dirty = true;
+  const note = { tagName: 'DIV', isContentEditable: true, closest: () => ({}) };
+  const fields = [note, { tagName: 'INPUT', type: 'text' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }];
+  for (const el of fields) {
+    for (const k of ['n', 'N']) assert.strictEqual(key(t, k, el, { target: el }).prevented, false, `${el.tagName} ${k}`);
+  }
+  // A SELECT is a field even when nothing is being edited.
+  t.state.editing = null;
+  assert.strictEqual(key(t, 'n', { tagName: 'SELECT' }).prevented, false);
+  assert.ok(!t.log.includes('startEdit'));
+  assert.ok(!t.log.includes('guardDirty'));
+});
+
+test('"n" with focus on the page does nothing while an entry editor is open', () => {
+  const t = projectView();
+  t.state.editing = 'new';
+  t.state.dirty = true;
+  for (const k of ['n', 'N']) assert.strictEqual(key(t, k, BODY, { target: BODY }).prevented, false);
+  assert.ok(!t.log.includes('startEdit'));
+  assert.ok(!t.log.includes('guardDirty'));
+
+  // Once the editor is closed, the shortcut works again.
+  t.state.editing = null;
+  t.state.dirty = false;
+  assert.strictEqual(key(t, 'n', BODY, { target: BODY }).prevented, true);
+  assert.ok(t.log.includes('startEdit'));
+});
+
+test('a key event from inside a contenteditable skips shortcuts even if activeElement differs', () => {
+  const t = projectView();
+  // A text node / child element inside the note editor: not itself editable-flagged, but has an editable ancestor.
+  const child = { tagName: 'SPAN', isContentEditable: false, closest: (sel) => (/contenteditable/.test(sel) ? {} : null) };
+  assert.strictEqual(key(t, 'n', BODY, { target: child }).prevented, false);
+  assert.strictEqual(key(t, '/', BODY, { target: child }).prevented, false);
+  assert.strictEqual(t.$('entry-search').focused, 0);
+  // Target flagged editable directly, with a stale activeElement.
+  const editable = { tagName: 'DIV', isContentEditable: true };
+  assert.strictEqual(key(t, 'n', BODY, { target: editable }).prevented, false);
+  assert.ok(!t.log.includes('startEdit'));
+  // A non-editable target with no editable ancestor still gets the shortcuts.
+  const plain = { tagName: 'DIV', isContentEditable: false, closest: () => null };
+  assert.strictEqual(key(t, '/', BODY, { target: plain }).prevented, true);
+  assert.strictEqual(t.$('entry-search').focused, 1);
+});
+
+test('Ctrl+L locks even from inside a note editor', async () => {
+  const t = projectView();
+  t.state.editing = 'e1';
+  const note = { tagName: 'DIV', isContentEditable: true };
+  const e = key(t, 'l', note, { target: note, ctrlKey: true });
+  assert.strictEqual(e.prevented, true);
+  await flush();
+  assert.ok(t.log.includes('showAuth'));
+});
 
 test('typing "/" or "N" in a formatted editor does not trigger the global shortcuts', async () => {
   const t = load({ view: 'project' });
