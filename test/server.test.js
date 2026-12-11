@@ -415,3 +415,30 @@ test('notepad: PUT from a foreign Origin is rejected', async () => {
     assert.strictEqual((await call('GET', '/api/notepad')).body.html, 'mine');
   } finally { srv.close(); }
 });
+
+test('a data folder that cannot be written is reported clearly', async () => {
+  // A path below a plain file can never be created: it stands in for a read-only folder
+  // such as C:\Program Files (which can't be simulated portably).
+  const blocker = path.join(dir, 'not-a-folder');
+  fs.writeFileSync(blocker, '');
+  const roDir = path.join(blocker, 'data');
+  const ro = createApp({ dataDir: roDir, kdf: { N: 1024, r: 8, p: 1 } });
+  await new Promise((r) => ro.listen(0, '127.0.0.1', r));
+  const roBase = `http://127.0.0.1:${ro.address().port}`;
+  try {
+    const status = await fetch(roBase + '/api/status').then((r) => r.json());
+    assert.strictEqual(status.writable, false);
+    assert.strictEqual(status.dataDir, roDir);
+    const res = await fetch(roBase + '/api/setup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'password123' }),
+    });
+    const body = await res.json();
+    assert.strictEqual(res.status, 500);
+    assert.match(body.error, /can't save/);
+    assert.ok(body.error.includes(roDir));
+    assert.ok(body.error.includes(String.raw`C:\Program Files`) && body.error.includes(String.raw`C:\Apps\Notes526`));
+    assert.strictEqual((await api('GET', '/api/status')).body.writable, true);
+  } finally {
+    ro.close();
+  }
+});

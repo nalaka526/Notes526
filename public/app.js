@@ -276,11 +276,27 @@
     $('auth-use-code').classList.toggle('on', recover);
     $('auth-use-code').setAttribute('aria-pressed', recover ? 'true' : 'false');
     $('auth-hint').hidden = mode !== 'unlock';
+    renderAuthWarning();
     $('auth-error').textContent = '';
     $('auth-pw').value = ''; $('auth-pw2').value = ''; $('auth-code').value = '';
     updateStrength();
     setTimeout(() => (recover ? $('auth-code') : $('auth-pw')).focus(), 50);
   }
+  // The server can't write its notes folder (e.g. the app is under C:\Program Files): say so before anyone types.
+  function renderAuthWarning() {
+    const st = state.serverStatus;
+    const blocked = st?.writable === false;
+    const warn = $('auth-warn');
+    warn.hidden = !blocked;
+    $('auth-submit').disabled = blocked && state.authMode !== 'unlock';
+    if (!blocked) return;
+    warn.replaceChildren(icon('alert'), h('div', {},
+      h('strong', {}, "Notes526 can't save your notes here."),
+      h('span', {}, "Windows won't let it write to ", h('code', {}, st.dataDir || 'its data folder'),
+        '. Folders under C:\\Program Files are read-only. Move the app to a folder you can write to, such as ',
+        h('code', {}, 'C:\\Apps\\Notes526'), ', and run ', h('em', {}, 'Install Notes526.cmd'), ' there.')));
+  }
+
   $('auth-use-code').addEventListener('click', () => { if (state.authMode !== 'recover') showAuth('recover'); });
   $('auth-use-pw').addEventListener('click', () => { if (state.authMode !== 'unlock') showAuth('unlock'); });
 
@@ -1586,6 +1602,7 @@
 
   function handleStatus(s) {
     state.serverStatus = s;
+    if (!$('auth').hidden) renderAuthWarning();
     if (restarting) return;
     if (boot.assets === null) { boot.assets = s.assets ?? ''; boot.bootId = s.bootId ?? ''; }
 

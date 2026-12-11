@@ -51,6 +51,24 @@ function publicAssetsHash() {
 
 function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, idleMs = IDLE_MS, onShutdown = () => {}, onRestart = null, controlToken = null, codeHash = serverCodeHash, assetsHash = publicAssetsHash } = {}) {
   const vault = new Vault(dataDir, kdf);
+
+  // The vault lives in dataDir, so the app is useless if it can't write there
+  // (for example when it's installed under C:\Program Files). Check at start so the page can warn early.
+  const checkWritable = () => {
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      const probe = path.join(dataDir, `.write-test-${crypto.randomBytes(6).toString('hex')}`);
+      fs.writeFileSync(probe, '');
+      fs.unlinkSync(probe);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let writable = checkWritable();
+  const cantSaveMessage = () => `Notes526 can't save to ${path.resolve(dataDir)}. Windows won't let it write there `
+    + '(folders under C:\\Program Files are read-only). Move the app to a folder you can write to, '
+    + 'such as C:\\Apps\\Notes526, and run "Install Notes526.cmd" there.';
   const loadedHash = codeHash();
   const version = readAppVersion();
   const bootId = crypto.randomBytes(8).toString('hex');
@@ -148,6 +166,8 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
       assets: assetsHash(),
       schema: CURRENT_SCHEMA,
       recovery: vault.exists() && vault.hasRecovery(),
+      writable: writable || (writable = checkWritable()),
+      dataDir: path.resolve(dataDir),
     })],
 
     // Restarts the server process so updated code takes effect. Locks the vault.
@@ -391,6 +411,10 @@ function createApp({ dataDir = path.join(__dirname, 'data'), kdf = DEFAULT_KDF, 
       if (e.message === 'NOT_FOUND') return send(res, 404, { error: 'Not found' });
       if (e.message === 'NOT_ARCHIVED') return send(res, 409, { error: 'Archive it first — only archived items can be deleted permanently' });
       if (e instanceof HttpError) return send(res, e.status, { error: e.message });
+      if (['EACCES', 'EPERM', 'EROFS', 'ENOTDIR'].includes(e.code)) {
+        writable = false;
+        return send(res, 500, { error: cantSaveMessage() });
+      }
       console.error(e);
       return send(res, 500, { error: 'Internal error' });
     }

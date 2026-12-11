@@ -145,6 +145,14 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .auth-card h1 { font-size: 22px; margin-top: 18px; }
 .auth-card > p.muted { margin: 6px 0 24px; }
 .auth-method { display: flex; margin: -8px 0 20px; }
+.auth-warn {
+  display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: -8px 0 18px; padding: 12px 14px;
+  border-radius: var(--radius-sm); font-size: 13px; line-height: 1.5;
+  background: color-mix(in oklab, var(--danger) 10%, transparent); border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
+}
+.auth-warn > svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--danger); }
+.auth-warn strong { display: block; color: var(--danger); margin-bottom: 2px; }
+.auth-warn code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .auth-method button { flex: 1; font: inherit; font-weight: 600; white-space: nowrap; padding: 7px 10px; }
 .auth-hint { margin: 14px 0 0; text-align: center; }
 .auth-logo {
