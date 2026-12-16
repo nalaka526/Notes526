@@ -104,11 +104,24 @@ test('restart endpoint locks and calls onRestart; 501 when unavailable; blocks o
   srv2.close();
 });
 
-test('schema 2 vaults upgrade to 3 without changing data', () => {
+test('schema 2 vaults upgrade to the current schema without changing data', () => {
   const data = { schemaVersion: 2, projects: [{ id: 'p', name: 'P', favorite: true, archivedAt: null, entries: [{ id: 'e', header: 'H', values: [{ id: 'v', type: 'text', text: 'hi' }], archivedAt: null, history: [] }] }] };
   const before = JSON.stringify({ ...data, schemaVersion: CURRENT_SCHEMA });
   const r = migrate(data);
   assert.deepStrictEqual(r, { from: 2, to: CURRENT_SCHEMA, changed: true });
-  assert.strictEqual(CURRENT_SCHEMA, 3);
+  assert.strictEqual(CURRENT_SCHEMA, 4);
   assert.strictEqual(JSON.stringify(data), before);
+});
+
+test('schema 3 vaults upgrade to 4 (break value type) without changing data', () => {
+  const data = { schemaVersion: 3, projects: [{ id: 'p', name: 'P', favorite: false, archivedAt: null, entries: [{ id: 'e', header: 'H', values: [{ id: 'v', type: 'note', html: '<b>hi</b>' }, { id: 'k', type: 'kv', key: 'a', value: 'b' }], archivedAt: null, history: [] }] }], notepad: { html: 'x', updatedAt: null } };
+  const before = JSON.stringify({ ...data, schemaVersion: 4 });
+  const r = migrate(data);
+  assert.deepStrictEqual(r, { from: 3, to: 4, changed: true });
+  assert.strictEqual(JSON.stringify(data), before);
+});
+
+test('a schema 4 vault needs no migration; schema 5 is refused as too new', () => {
+  assert.deepStrictEqual(migrate({ schemaVersion: 4, projects: [] }), { from: 4, to: 4, changed: false });
+  assert.throws(() => migrate({ schemaVersion: 5, projects: [] }), /SCHEMA_TOO_NEW/);
 });
