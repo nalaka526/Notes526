@@ -104,24 +104,61 @@ test('restart endpoint locks and calls onRestart; 501 when unavailable; blocks o
   srv2.close();
 });
 
-test('schema 2 vaults upgrade to the current schema without changing data', () => {
-  const data = { schemaVersion: 2, projects: [{ id: 'p', name: 'P', favorite: true, archivedAt: null, entries: [{ id: 'e', header: 'H', values: [{ id: 'v', type: 'text', text: 'hi' }], archivedAt: null, history: [] }] }] };
-  const before = JSON.stringify({ ...data, schemaVersion: CURRENT_SCHEMA });
+test('schema 2 vaults upgrade to the current schema; projects are unchanged', () => {
+  const projects = [{ id: 'p', name: 'P', favorite: true, archivedAt: null, entries: [{ id: 'e', header: 'H', values: [{ id: 'v', type: 'text', text: 'hi' }], archivedAt: null, history: [] }] }];
+  const data = { schemaVersion: 2, projects: structuredClone(projects) };
   const r = migrate(data);
   assert.deepStrictEqual(r, { from: 2, to: CURRENT_SCHEMA, changed: true });
-  assert.strictEqual(CURRENT_SCHEMA, 4);
-  assert.strictEqual(JSON.stringify(data), before);
+  assert.strictEqual(CURRENT_SCHEMA, 5);
+  assert.deepStrictEqual(data.projects, projects);
+  assert.deepStrictEqual(data.notepads.map((n) => [n.title, n.html]), [['Note 1', '']]);
 });
 
-test('schema 3 vaults upgrade to 4 (break value type) without changing data', () => {
-  const data = { schemaVersion: 3, projects: [{ id: 'p', name: 'P', favorite: false, archivedAt: null, entries: [{ id: 'e', header: 'H', values: [{ id: 'v', type: 'note', html: '<b>hi</b>' }, { id: 'k', type: 'kv', key: 'a', value: 'b' }], archivedAt: null, history: [] }] }], notepad: { html: 'x', updatedAt: null } };
-  const before = JSON.stringify({ ...data, schemaVersion: 4 });
+test('schema 3 vaults upgrade through 4 (break value type) to 5; entries are unchanged', () => {
+  const projects = [{ id: 'p', name: 'P', favorite: false, archivedAt: null, entries: [{ id: 'e', header: 'H', values: [{ id: 'v', type: 'note', html: '<b>hi</b>' }, { id: 'k', type: 'kv', key: 'a', value: 'b' }], archivedAt: null, history: [] }] }];
+  const data = { schemaVersion: 3, projects: structuredClone(projects), notepad: { html: 'x', updatedAt: null } };
   const r = migrate(data);
-  assert.deepStrictEqual(r, { from: 3, to: 4, changed: true });
-  assert.strictEqual(JSON.stringify(data), before);
+  assert.deepStrictEqual(r, { from: 3, to: 5, changed: true });
+  assert.deepStrictEqual(data.projects, projects);
+  assert.strictEqual(data.notepads[0].html, 'x');
+  assert.ok(!('notepad' in data));
 });
 
-test('a schema 4 vault needs no migration; schema 5 is refused as too new', () => {
-  assert.deepStrictEqual(migrate({ schemaVersion: 4, projects: [] }), { from: 4, to: 4, changed: false });
-  assert.throws(() => migrate({ schemaVersion: 5, projects: [] }), /SCHEMA_TOO_NEW/);
+test('schema 4 → 5 moves the notepad into notepads as "Note 1"', () => {
+  const T = '2026-11-02T10:20:30.000Z';
+  const data = { schemaVersion: 4, projects: [], settings: { autoLock: false }, notepad: { html: '<p><b>mine</b></p>', updatedAt: T } };
+  assert.deepStrictEqual(migrate(data), { from: 4, to: 5, changed: true });
+  assert.strictEqual(data.schemaVersion, 5);
+  assert.ok(!('notepad' in data), 'the old field is gone');
+  assert.strictEqual(data.notepads.length, 1);
+  const [n] = data.notepads;
+  assert.deepStrictEqual(Object.keys(n).sort(), ['createdAt', 'html', 'id', 'title', 'updatedAt']);
+  assert.match(n.id, /^[\w-]+$/);
+  assert.deepStrictEqual({ ...n, id: 'x' }, { id: 'x', title: 'Note 1', html: '<p><b>mine</b></p>', createdAt: T, updatedAt: T });
+  assert.deepStrictEqual(data.settings, { autoLock: false }, 'other fields kept');
+  assert.strictEqual(migrate(data).changed, false, 'already current → no change');
+  assert.strictEqual(data.notepads.length, 1);
+});
+
+test('schema 4 → 5 without a notepad gives a single empty "Note 1"', () => {
+  for (const notepad of [undefined, null, {}]) {
+    const data = { schemaVersion: 4, projects: [] };
+    if (notepad !== undefined) data.notepad = notepad;
+    const before = Date.now();
+    migrate(data);
+    assert.strictEqual(data.notepads.length, 1);
+    const [n] = data.notepads;
+    assert.strictEqual(n.title, 'Note 1');
+    assert.strictEqual(n.html, '');
+    assert.ok(Date.parse(n.createdAt) >= before - 1);
+    assert.strictEqual(n.updatedAt, n.createdAt);
+    assert.ok(!('notepad' in data));
+  }
+});
+
+test('a schema 5 vault needs no migration; schema 6 is refused as too new', () => {
+  const data = { schemaVersion: 5, projects: [], notepads: [] };
+  assert.deepStrictEqual(migrate(data), { from: 5, to: 5, changed: false });
+  assert.deepStrictEqual(data.notepads, [], 'no notepad added to a current vault');
+  assert.throws(() => migrate({ schemaVersion: 6, projects: [] }), /SCHEMA_TOO_NEW/);
 });

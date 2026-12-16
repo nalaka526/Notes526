@@ -190,32 +190,85 @@ test('break values survive history, restore and duplication', () => {
   assert.deepStrictEqual(Object.keys(cv[1]).sort(), ['id', 'type']);
 });
 
-test('getNotepad: a vault that never had a notepad reads as empty', () => {
-  assert.deepStrictEqual(s.getNotepad({ projects: [] }), { html: '', updatedAt: null });
-  assert.deepStrictEqual(s.getNotepad({ projects: [], notepad: {} }), { html: '', updatedAt: null });
+// ---------- Notepads (issue #19) ----------
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const pads = (...titles) => ({ projects: [], notepads: titles.map((title, i) => ({ id: `n${i}`, title, html: '', createdAt: 'x', updatedAt: 'x' })) });
+
+test('nextNotepadTitle: "Note N" from the count + 1, skipping titles already used (case-insensitive)', () => {
+  assert.strictEqual(s.nextNotepadTitle({ projects: [] }), 'Note 1', 'a vault without notepads');
+  assert.strictEqual(s.nextNotepadTitle(pads()), 'Note 1');
+  assert.strictEqual(s.nextNotepadTitle(pads('Note 1')), 'Note 2');
+  assert.strictEqual(s.nextNotepadTitle(pads('Note 1', 'Note 3')), 'Note 4');
+  assert.strictEqual(s.nextNotepadTitle(pads('Shopping')), 'Note 2');
+  assert.strictEqual(s.nextNotepadTitle(pads('NOTE 2', ' note 3 ')), 'Note 4');
+  assert.strictEqual(s.nextNotepadTitle(pads('Note 3', 'Note 4', 'b')), 'Note 5');
 });
 
-test('setNotepad stores the html with a fresh ISO updatedAt and round-trips through getNotepad', () => {
+test('addNotepad appends an empty notepad with a default or cleaned title', () => {
   const data = { projects: [] };
   const before = Date.now();
-  const n = s.setNotepad(data, '<p><b>hello</b></p>');
-  assert.strictEqual(n.html, '<p><b>hello</b></p>');
-  assert.match(n.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-  assert.ok(Date.parse(n.updatedAt) >= before - 1);
-  assert.deepStrictEqual(s.getNotepad(data), { html: '<p><b>hello</b></p>', updatedAt: n.updatedAt });
+  const a = s.addNotepad(data);
+  assert.deepStrictEqual(Object.keys(a).sort(), ['createdAt', 'html', 'id', 'title', 'updatedAt']);
+  assert.strictEqual(a.title, 'Note 1');
+  assert.strictEqual(a.html, '');
+  assert.match(a.createdAt, ISO);
+  assert.match(a.updatedAt, ISO);
+  assert.ok(Date.parse(a.createdAt) >= before - 1);
+  const b = s.addNotepad(data, '   ');
+  assert.strictEqual(b.title, 'Note 2', 'a blank title falls back to the default');
+  const c = s.addNotepad(data, `  ${'t'.repeat(300)}`);
+  assert.strictEqual(c.title, 't'.repeat(198), 'trimmed and capped at 200 characters');
+  assert.deepStrictEqual(data.notepads.map((n) => n.id), [a.id, b.id, c.id], 'new ones go to the end');
+  assert.notStrictEqual(a.id, b.id);
   assert.deepStrictEqual(data.projects, [], 'projects untouched');
 });
 
-test('setNotepad rejects content over 200000 characters (never truncates) and coerces non-strings', () => {
+test('updateNotepad renames and saves content; empty titles keep the previous one', () => {
+  const data = { projects: [] };
+  const n = s.addNotepad(data);
+  n.updatedAt = '2000-01-01T00:00:00.000Z';
+  const r = s.updateNotepad(data, n.id, { html: '<p><b>hello</b></p>' });
+  assert.strictEqual(r, n);
+  assert.strictEqual(n.html, '<p><b>hello</b></p>');
+  assert.strictEqual(n.title, 'Note 1');
+  assert.notStrictEqual(n.updatedAt, '2000-01-01T00:00:00.000Z', 'updatedAt bumped');
+  s.updateNotepad(data, n.id, { title: '  Shopping  ' });
+  assert.strictEqual(n.title, 'Shopping');
+  assert.strictEqual(n.html, '<p><b>hello</b></p>', 'content kept on rename');
+  s.updateNotepad(data, n.id, { title: '   ' });
+  assert.strictEqual(n.title, 'Shopping');
+  s.updateNotepad(data, n.id, { title: 'x'.repeat(250) });
+  assert.strictEqual(n.title.length, 200);
+  s.updateNotepad(data, n.id, { html: null });
+  assert.strictEqual(n.html, '');
+  s.updateNotepad(data, n.id, { html: 42 });
+  assert.strictEqual(n.html, '42');
+});
+
+test('updateNotepad rejects content over 200000 characters (never truncates) and leaves the notepad unchanged', () => {
   const data = { projects: [] };
   assert.strictEqual(s.NOTEPAD_MAX, 200000);
-  const kept = s.setNotepad(data, '<p>kept</p>');
-  assert.throws(() => s.setNotepad(data, 'x'.repeat(200001)), /TOO_LONG/);
-  assert.deepStrictEqual(data.notepad, kept, 'the saved notepad is left unchanged');
-  assert.strictEqual(s.setNotepad(data, 'x'.repeat(200000)).html.length, 200000, 'exactly at the limit is fine');
-  assert.strictEqual(s.setNotepad(data, undefined).html, '');
-  assert.strictEqual(s.setNotepad(data, null).html, '');
-  assert.strictEqual(s.setNotepad(data, 42).html, '42');
+  const n = s.addNotepad(data);
+  s.updateNotepad(data, n.id, { html: '<p>kept</p>' });
+  const snapshot = { ...n };
+  assert.throws(() => s.updateNotepad(data, n.id, { html: 'x'.repeat(200001), title: 'New' }), /TOO_LONG/);
+  assert.deepStrictEqual(n, snapshot, 'neither content nor title changed');
+  assert.strictEqual(s.updateNotepad(data, n.id, { html: 'x'.repeat(200000) }).html.length, 200000, 'exactly at the limit is fine');
+});
+
+test('findNotepad / updateNotepad / deleteNotepad throw NOT_FOUND for an unknown id', () => {
+  const data = { projects: [] };
+  assert.throws(() => s.findNotepad(data, 'nope'), /NOT_FOUND/);
+  assert.throws(() => s.updateNotepad(data, 'nope', { html: 'x' }), /NOT_FOUND/);
+  assert.throws(() => s.deleteNotepad(data, 'nope'), /NOT_FOUND/);
+});
+
+test('deleteNotepad removes only that notepad', () => {
+  const data = { projects: [] };
+  const a = s.addNotepad(data), b = s.addNotepad(data), c = s.addNotepad(data);
+  s.deleteNotepad(data, b.id);
+  assert.deepStrictEqual(data.notepads.map((n) => n.id), [a.id, c.id]);
+  assert.strictEqual(s.addNotepad(data).title, 'Note 4', 'no duplicate "Note 3" after a delete');
 });
 
 test('auto-lock setting: on by default, saved in data.settings', () => {

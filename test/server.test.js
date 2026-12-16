@@ -307,112 +307,176 @@ async function startApp(d) {
   return { srv, call, base: b };
 }
 
-test('notepad: 401 when locked, empty by default, PUT then GET round-trips', async () => {
+// ---------- Notepads (issue #19) ----------
+const pads = async (call) => (await call('GET', '/api/data')).body.notepads;
+
+test('notepads: 401 when locked; a new vault has none; create, rename, save and delete round-trip via /api/data', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-'));
   const { srv, call } = await startApp(d);
   try {
-    assert.strictEqual((await call('GET', '/api/notepad')).status, 401);
-    assert.strictEqual((await call('PUT', '/api/notepad', { html: '<p>x</p>' })).status, 401);
+    assert.strictEqual((await call('POST', '/api/notepads', {})).status, 401);
+    assert.strictEqual((await call('PATCH', '/api/notepads/abc', { html: 'x' })).status, 401);
+    assert.strictEqual((await call('DELETE', '/api/notepads/abc')).status, 401);
     assert.strictEqual((await call('POST', '/api/setup', { password: 'password123' })).status, 200);
 
-    // A vault that has never had a notepad.
-    const empty = await call('GET', '/api/notepad');
-    assert.strictEqual(empty.status, 200);
-    assert.deepStrictEqual(empty.body, { html: '', updatedAt: null });
+    // A brand-new vault starts without notepads.
+    const data = (await call('GET', '/api/data')).body;
+    assert.strictEqual(data.schemaVersion, 5);
+    assert.ok(!data.notepads || data.notepads.length === 0);
 
-    const html = '<h3>Title</h3><p><b>bold</b> <a href="https://example.com">link</a></p><ul><li>one</li></ul>';
     const t0 = Date.now();
-    const put = await call('PUT', '/api/notepad', { html });
+    const a = await call('POST', '/api/notepads', {});
+    assert.strictEqual(a.status, 200);
+    assert.strictEqual(a.body.title, 'Note 1');
+    assert.strictEqual(a.body.html, '');
+    assert.ok(Date.parse(a.body.createdAt) >= t0 - 1000);
+    const b = (await call('POST', '/api/notepads')).body;
+    assert.strictEqual(b.title, 'Note 2');
+    const named = (await call('POST', '/api/notepads', { title: '  Ideas ' })).body;
+    assert.strictEqual(named.title, 'Ideas');
+    assert.deepStrictEqual((await pads(call)).map((n) => n.title), ['Note 1', 'Note 2', 'Ideas'], 'appended in creation order');
+
+    // Save content.
+    const html = '<h3>Title</h3><p><b>bold</b> <a href="https://example.com">link</a></p><ul><li>one</li></ul>';
+    const put = await call('PATCH', `/api/notepads/${a.body.id}`, { html });
     assert.strictEqual(put.status, 200);
     assert.strictEqual(put.body.html, html);
-    assert.ok(Date.parse(put.body.updatedAt) >= t0 - 1000);
+    assert.strictEqual(put.body.title, 'Note 1');
     assert.strictEqual(new Date(put.body.updatedAt).toISOString(), put.body.updatedAt);
-    assert.deepStrictEqual((await call('GET', '/api/notepad')).body, put.body);
-    // /api/data carries it too (the page reads it from there at unlock).
-    assert.deepStrictEqual((await call('GET', '/api/data')).body.notepad, put.body);
+    assert.deepStrictEqual((await pads(call))[0], put.body, '/api/data carries it (the page reads it from there)');
+
+    // Rename: trimmed, capped at 200; empty keeps the previous title; content untouched.
+    assert.strictEqual((await call('PATCH', `/api/notepads/${a.body.id}`, { title: '  Shopping  ' })).body.title, 'Shopping');
+    assert.strictEqual((await call('PATCH', `/api/notepads/${a.body.id}`, { title: '   ' })).body.title, 'Shopping');
+    assert.strictEqual((await call('PATCH', `/api/notepads/${a.body.id}`, { title: 'x'.repeat(300) })).body.title.length, 200);
+    assert.strictEqual((await call('PATCH', `/api/notepads/${a.body.id}`, { title: 'Shopping' })).body.html, html);
+    // Nothing to update.
+    const none = await call('PATCH', `/api/notepads/${a.body.id}`, {});
+    assert.strictEqual(none.status, 400);
+    assert.match(none.body.error, /Nothing to update/);
 
     // Over 200000 characters is rejected, never cut short; the saved notepad is unchanged.
-    const big = await call('PUT', '/api/notepad', { html: 'y'.repeat(200001) });
+    const before = (await pads(call))[0];
+    const big = await call('PATCH', `/api/notepads/${a.body.id}`, { html: 'y'.repeat(200001) });
     assert.strictEqual(big.status, 413);
-    assert.match(big.body.error, /Too long to save/);
-    assert.deepStrictEqual((await call('GET', '/api/notepad')).body, put.body);
-    // Exactly at the limit is fine.
-    const max = await call('PUT', '/api/notepad', { html: 'y'.repeat(200000) });
+    assert.match(big.body.error, /Too long to save: the notepad is limited to 200,000 characters/);
+    assert.deepStrictEqual((await pads(call))[0], before);
+    const max = await call('PATCH', `/api/notepads/${a.body.id}`, { html: 'y'.repeat(200000) });
     assert.strictEqual(max.status, 200);
     assert.strictEqual(max.body.html.length, 200000);
-    // Non-string input is stored as a string.
-    assert.strictEqual((await call('PUT', '/api/notepad', {})).body.html, '');
 
-    // Locked again: both routes refuse.
+    // Unknown ids.
+    assert.strictEqual((await call('PATCH', '/api/notepads/nope', { html: 'x' })).status, 404);
+    assert.strictEqual((await call('PATCH', '/api/notepads/nope', { title: 'x' })).status, 404);
+    assert.strictEqual((await call('DELETE', '/api/notepads/nope')).status, 404);
+
+    // Delete.
+    assert.deepStrictEqual((await call('DELETE', `/api/notepads/${b.id}`)).body, { ok: true });
+    assert.deepStrictEqual((await pads(call)).map((n) => n.id), [a.body.id, named.id]);
+    assert.strictEqual((await call('PATCH', `/api/notepads/${b.id}`, { html: 'late' })).status, 404, 'a deleted notepad is not brought back');
+    assert.strictEqual((await pads(call)).length, 2);
+    assert.strictEqual((await call('POST', '/api/notepads')).body.title, 'Note 3');
+
+    // The old single-notepad routes are gone.
+    assert.strictEqual((await call('GET', '/api/notepad')).status, 404);
+    assert.strictEqual((await call('PUT', '/api/notepad', { html: 'x' })).status, 404);
+
+    // Locked again: every route refuses.
     await call('POST', '/api/lock');
-    assert.strictEqual((await call('GET', '/api/notepad')).status, 401);
-    assert.strictEqual((await call('PUT', '/api/notepad', { html: 'z' })).status, 401);
+    assert.strictEqual((await call('POST', '/api/notepads', {})).status, 401);
+    assert.strictEqual((await call('PATCH', `/api/notepads/${a.body.id}`, { html: 'z' })).status, 401);
+    assert.strictEqual((await call('DELETE', `/api/notepads/${a.body.id}`)).status, 401);
   } finally { srv.close(); }
 });
 
-test('notepad: survives lock/unlock and a server restart, encrypted on disk', async () => {
+test('notepads: titles and content survive lock/unlock and a server restart, encrypted on disk', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-keep-'));
   const html = '<p>pasted-secret-notepad-text <i>with formatting</i></p>';
   const a = await startApp(d);
+  let id;
   try {
     await a.call('POST', '/api/setup', { password: 'password123' });
-    await a.call('PUT', '/api/notepad', { html });
+    id = (await a.call('POST', '/api/notepads', {})).body.id;
+    await a.call('PATCH', `/api/notepads/${id}`, { title: 'secret-notepad-title' });
+    await a.call('PATCH', `/api/notepads/${id}`, { html });
     await a.call('POST', '/api/lock');
     assert.strictEqual((await a.call('POST', '/api/unlock', { password: 'password123' })).status, 200);
-    assert.strictEqual((await a.call('GET', '/api/notepad')).body.html, html);
+    const [n] = await pads(a.call);
+    assert.strictEqual(n.html, html);
+    assert.strictEqual(n.title, 'secret-notepad-title');
   } finally { a.srv.close(); }
 
-  // Nothing in the data folder holds the text in plaintext.
+  // Nothing in the data folder holds the title or text in plaintext.
   for (const f of fs.readdirSync(d)) {
-    const buf = fs.readFileSync(path.join(d, f));
-    assert.ok(!buf.toString('utf8').includes('pasted-secret-notepad-text'), `${f} leaks the notepad`);
+    const text = fs.readFileSync(path.join(d, f)).toString('utf8');
+    assert.ok(!text.includes('pasted-secret-notepad-text'), `${f} leaks the notepad`);
+    assert.ok(!text.includes('secret-notepad-title'), `${f} leaks the notepad title`);
   }
 
   // A fresh server process on the same data folder (restart / update).
   const b = await startApp(d);
   try {
-    assert.strictEqual((await b.call('GET', '/api/notepad')).status, 401);
+    assert.strictEqual((await b.call('GET', '/api/data')).status, 401);
     await b.call('POST', '/api/unlock', { password: 'password123' });
-    assert.strictEqual((await b.call('GET', '/api/notepad')).body.html, html);
+    const [n] = await pads(b.call);
+    assert.deepStrictEqual([n.id, n.title, n.html], [id, 'secret-notepad-title', html]);
   } finally { b.srv.close(); }
 });
 
-test('notepad: a schema-3 vault without a notepad opens without a migration backup', async () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-old-'));
-  const a = await startApp(d);
-  let project;
-  try {
-    await a.call('POST', '/api/setup', { password: 'password123' });
-    project = (await a.call('POST', '/api/projects', { name: 'Old' })).body;
-    await a.call('POST', `/api/projects/${project.id}/entries`, { header: 'E', values: [{ type: 'text', text: 'keep me' }] });
-    const data = (await a.call('GET', '/api/data')).body;
-    assert.strictEqual(data.schemaVersion, 4);
-    assert.ok(!('notepad' in data), 'the previous version had no notepad field');
-  } finally { a.srv.close(); }
+test('notepads: unlocking a schema-4 vault moves its notepad into "Note 1" and keeps a backup', async () => {
+  const { Vault } = require('../lib/vault');
+  const T = '2026-11-02T10:20:30.000Z';
+  const H = '<p>old-notepad-content</p>';
+  for (const notepad of [{ html: H, updatedAt: T }, undefined]) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-old-'));
+    const v = new Vault(d, { N: 1024, r: 8, p: 1 });
+    const old = { schemaVersion: 4, projects: [{ id: 'p1', name: 'Old', favorite: false, archivedAt: null, createdAt: T, updatedAt: T, entries: [{ id: 'e1', header: 'E', values: [{ id: 'v1', type: 'text', text: 'keep me' }], createdAt: T, updatedAt: T, archivedAt: null, history: [] }] }] };
+    if (notepad) old.notepad = notepad;
+    v.create('password123', old);
+    v.lock();
 
-  const b = await startApp(d);
-  try {
-    assert.strictEqual((await b.call('POST', '/api/unlock', { password: 'password123' })).status, 200);
-    assert.deepStrictEqual((await b.call('GET', '/api/notepad')).body, { html: '', updatedAt: null });
-    const data = (await b.call('GET', '/api/data')).body;
-    assert.ok(!('notepad' in data), 'reading does not add the field');
-    assert.strictEqual(data.schemaVersion, 4);
-    assert.strictEqual(data.projects[0].id, project.id);
-    assert.strictEqual(data.projects[0].entries[0].values[0].text, 'keep me');
-    assert.deepStrictEqual(fs.readdirSync(d).filter((f) => f.startsWith('vault-schema')), []);
-  } finally { b.srv.close(); }
+    const b = await startApp(d);
+    try {
+      const t0 = Date.now();
+      assert.strictEqual((await b.call('POST', '/api/unlock', { password: 'password123' })).status, 200);
+      const data = (await b.call('GET', '/api/data')).body;
+      assert.strictEqual(data.schemaVersion, 5);
+      assert.ok(!('notepad' in data), 'the old field is gone');
+      assert.strictEqual(data.notepads.length, 1);
+      const [n] = data.notepads;
+      if (notepad) {
+        assert.deepStrictEqual({ ...n, id: 'x' }, { id: 'x', title: 'Note 1', html: H, createdAt: T, updatedAt: T });
+      } else {
+        assert.strictEqual(n.title, 'Note 1');
+        assert.strictEqual(n.html, '');
+        assert.ok(Date.parse(n.createdAt) >= t0 - 1000);
+      }
+      assert.strictEqual(data.projects[0].entries[0].values[0].text, 'keep me');
+      // The new notepad can be saved like any other.
+      assert.strictEqual((await b.call('PATCH', `/api/notepads/${n.id}`, { html: '<p>new</p>' })).status, 200);
+      const backups = fs.readdirSync(d).filter((f) => /^vault-schema4-.*\.bak$/.test(f));
+      assert.strictEqual(backups.length, 1, 'pre-upgrade backup written');
+      assert.ok(!fs.readFileSync(path.join(d, backups[0]), 'utf8').includes('old-notepad-content'), 'backup is encrypted');
+      // The upgraded vault on disk is schema 5.
+      assert.strictEqual(new Vault(d, { N: 1024, r: 8, p: 1 }).unlock('password123').schemaVersion, 5);
+    } finally { b.srv.close(); }
+  }
 });
 
-test('notepad: PUT from a foreign Origin is rejected', async () => {
+test('notepads: requests from a foreign Origin are rejected', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-pad-csrf-'));
   const { srv, call } = await startApp(d);
   try {
     await call('POST', '/api/setup', { password: 'password123' });
-    await call('PUT', '/api/notepad', { html: 'mine' });
-    const res = await call('PUT', '/api/notepad', { html: 'evil' }, { Origin: 'http://evil.example' });
-    assert.strictEqual(res.status, 403);
-    assert.strictEqual((await call('GET', '/api/notepad', null, { Origin: 'https://evil.example' })).status, 403);
-    assert.strictEqual((await call('GET', '/api/notepad')).body.html, 'mine');
+    const n = (await call('POST', '/api/notepads', {})).body;
+    await call('PATCH', `/api/notepads/${n.id}`, { html: 'mine' });
+    const evil = { Origin: 'http://evil.example' };
+    assert.strictEqual((await call('POST', '/api/notepads', {}, evil)).status, 403);
+    assert.strictEqual((await call('PATCH', `/api/notepads/${n.id}`, { html: 'evil', title: 'evil' }, evil)).status, 403);
+    assert.strictEqual((await call('DELETE', `/api/notepads/${n.id}`, null, evil)).status, 403);
+    const list = await pads(call);
+    assert.strictEqual(list.length, 1);
+    assert.deepStrictEqual([list[0].title, list[0].html], ['Note 1', 'mine']);
   } finally { srv.close(); }
 });
 

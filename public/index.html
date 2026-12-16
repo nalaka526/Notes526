@@ -127,14 +127,26 @@
       </div>
 
       <div id="notepad-view" class="notepad" hidden>
-        <header class="home-head">
-          <div>
-            <p class="eyebrow">Scratch page</p>
+        <aside class="notepad-list" aria-label="Notepads">
+          <div class="notepad-list-head">
             <h2>Notepad</h2>
+            <button id="new-notepad" class="icon-btn" type="button" title="New notepad" aria-label="New notepad"></button>
           </div>
-          <p id="notepad-status" class="muted tiny notepad-status" aria-live="polite"></p>
-        </header>
-        <div id="notepad-editor" class="notepad-editor"></div>
+          <ul id="notepad-items" class="notepad-items"></ul>
+        </aside>
+        <section class="notepad-pane">
+          <header id="notepad-head" class="notepad-head">
+            <input id="notepad-title" class="notepad-title" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Notepad title" />
+            <p id="notepad-status" class="muted tiny notepad-status" aria-live="polite"></p>
+            <button id="delete-notepad" class="icon-btn" type="button" title="Delete notepad" aria-label="Delete notepad"></button>
+          </header>
+          <div id="notepad-editor" class="notepad-editor"></div>
+          <div id="notepad-empty" class="entries-empty notepad-empty" hidden>
+            <strong>No notepads yet</strong>
+            <p>Keep formatted scratch pages here. They are saved automatically as you type.</p>
+            <button id="notepad-empty-new" class="btn btn-primary" type="button"><span class="ico-plus"></span>New notepad</button>
+          </div>
+        </section>
       </div>
     </main>
   </div>

@@ -1,7 +1,7 @@
-// Tests for the Notepad page (issue #12).
-// public/app.js is a browser script, so the parts that drive the Notepad (navigation, rendering,
-// autosave, flush on leave/lock, keyboard guard) run here in a vm context against a small fake DOM,
-// a fake RichText editor, a fake api() and a fake clock.
+// Tests for the Notepad page (issues #12 and #19: multiple titled notepads).
+// public/app.js is a browser script, so the parts that drive the Notepad (navigation, list, rendering,
+// autosave, new/select/rename/delete, flush on switch/leave/lock, keyboard guard) run here in a vm
+// context against a small fake DOM, a fake RichText editor, a fake api() and a fake clock.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -31,12 +31,17 @@ function extractSection(from, to) {
   assert.ok(start !== -1 && end !== -1, `section not found in app.js: ${from}`);
   return APP.slice(start, end);
 }
+function cssRule(selector) {
+  const i = CSS.indexOf(`\n${selector} {`);
+  assert.ok(i !== -1, `CSS rule not found: ${selector}`);
+  return CSS.slice(i, CSS.indexOf('}', i) + 1);
+}
 
 // ---------- Fake DOM ----------
 class El {
-  constructor(id) {
-    this.id = id; this.hidden = false; this.textContent = ''; this.title = ''; this.value = '';
-    this.children = []; this.focused = 0; this.listeners = {}; this.attrs = {};
+  constructor(id, tagName = 'DIV') {
+    this.id = id; this.tagName = tagName; this.hidden = false; this.textContent = ''; this.title = ''; this.value = '';
+    this.className = ''; this.children = []; this.focused = 0; this.blurred = 0; this.listeners = {}; this.attrs = {};
     const cls = new Set();
     this.classList = {
       contains: (n) => cls.has(n),
@@ -47,14 +52,30 @@ class El {
   }
   replaceChildren(...c) { this.children = c; }
   focus() { this.focused++; }
+  blur() { this.blurred++; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   querySelector() { return { scrollTop: 5 }; }
   addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
 }
 
-function load({ view = 'home' } = {}) {
+const iso = () => new Date().toISOString();
+const pad = (id, title, html = '', updatedAt = iso()) => ({ id, title, html, createdAt: updatedAt, updatedAt });
+
+function load({ view = 'home', notepads = [pad('a', 'Note 1')] } = {}) {
   const els = {};
-  const $ = (id) => (els[id] ||= new El(id));
+  const $ = (id) => (els[id] ||= new El(id, id === 'notepad-title' ? 'INPUT' : 'DIV'));
+  // Fake h(): only what the notepad list needs.
+  const h = (tag, props = {}, ...children) => {
+    const el = new El(null, tag.toUpperCase());
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.attrs[k] = String(v);
+    }
+    el.children = children.flat().filter((c) => c != null && c !== false);
+    return el;
+  };
   // Fake clock.
   let now = 0, seq = 0;
   const timers = new Map();
@@ -73,29 +94,37 @@ function load({ view = 'home' } = {}) {
   const calls = [];
   const toasts = [];
   const editors = [];
-  const env = {
-    respond: (method, url, body) => Promise.resolve({ html: body.html, updatedAt: new Date().toISOString() }),
+  const confirms = [];
+  let created = 0;
+  // A tiny stand-in for the server's notepad routes.
+  const fakeServer = (method, url, body) => {
+    if (method === 'POST' && url === '/api/notepads') { created++; return Promise.resolve(pad(`new${created}`, `Note ${9 + created}`, '')); }
+    const m = /^\/api\/notepads\/([\w-]+)$/.exec(url);
+    if (m && method === 'PATCH') return Promise.resolve({ id: m[1], title: body.title ?? 'server title', html: body.html ?? 'server html', updatedAt: iso() });
+    return Promise.resolve({ ok: true });
   };
+  const env = { respond: fakeServer, confirm: true };
   const api = (method, url, body) => { calls.push({ method, url, body }); return env.respond(method, url, body); };
   const RichText = {
-    sanitize: (h) => String(h).replace(/<script>.*?<\/script>/g, ''),
+    sanitize: (s) => String(s).replace(/<script>.*?<\/script>/g, ''),
     editor: (opts) => { const ed = { opts, el: new El('rt'), focused: 0, focus() { this.focused++; } }; editors.push(ed); return ed; },
   };
   const document = { activeElement: null, listeners: {}, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); } };
   const window = { listeners: {}, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); } };
   const context = {
-    $, api, RichText, document, window, setTimeout, clearTimeout, Date, Event: class { constructor(t) { this.type = t; } },
+    $, h, api, RichText, document, window, setTimeout, clearTimeout, Date, Event: class { constructor(t) { this.type = t; } },
     toast: (msg, err) => toasts.push({ msg, err: !!err }),
     promptDialog: async () => null,
-    confirmDialog: async () => true,
+    confirmDialog: async (...args) => { confirms.push(args); return env.confirm; },
     localStorage: { setItem() {} },
+    initialNotepads: notepads,
     log: [],
   };
   vm.createContext(context);
   vm.runInContext([
     "'use strict';",
-    `const state = { data: { projects: [] }, projectId: null, editing: null, draft: null, dirty: false, sorting: false, view: ${JSON.stringify(view)},`
-      + ' entryQuery: "", showArchivedEntries: false, notepad: null, notepadPending: null, notepadError: null, notepadEditor: null };',
+    `const state = { data: { projects: [], notepads: initialNotepads }, projectId: null, editing: null, draft: null, dirty: false, sorting: false, view: ${JSON.stringify(view)},`
+      + ' entryQuery: "", showArchivedEntries: false, notepadId: null, notepadPending: null, notepadError: null, notepadEditor: null, notepadEditorId: null };',
     'let modalLocked = false;',
     'const guardDirty = async () => { log.push("guardDirty"); return true; };',
     'const render = () => { log.push("render"); renderMain(); };',
@@ -105,7 +134,7 @@ function load({ view = 'home' } = {}) {
     'const activeEntries = (p) => p.entries; const archivedEntries = () => [];',
     'const renderToolbar = () => {}; const renderEntries = () => log.push("renderEntries");',
     'const startEdit = (e) => log.push("startEdit"); const cancelSort = () => {}; const closeModal = () => {};',
-    'const showAuth = (mode) => { log.push("showAuth"); resetNotepad(null); };',
+    'const showAuth = (mode) => { log.push("showAuth"); state.data = null; resetNotepad(); };',
     extractBlock('function relTime(iso) {'),
     extractSection('// ---------- Navigation ----------', 'async function toggleFavorite'),
     extractBlock('function renderSidebarNav() {'),
@@ -115,44 +144,96 @@ function load({ view = 'home' } = {}) {
     extractBlock('async function enterApp() {'),
     extractBlock("document.addEventListener('keydown', (e) => {") + ');',
     APP.slice(APP.indexOf("window.addEventListener('beforeunload'"), APP.indexOf('\n', APP.indexOf("window.addEventListener('beforeunload'"))),
-    'this.exported = { state, openNotepad, goHome, openProject, renderMain, resetNotepad, flushNotepad, lockNow, enterApp, notepadBusy: () => notepadBusy() };',
-    'resetNotepad(null);', // what enterApp() does before the app is shown
+    'this.exported = { state, openNotepad, goHome, openProject, renderMain, resetNotepad, flushNotepad, lockNow, enterApp,',
+    '  selectNotepad, newNotepad, saveNotepadTitle, onNotepadTitleKey, deleteNotepad, notepadBusy: () => notepadBusy() };',
+    'resetNotepad();', // what enterApp() does before the app is shown
   ].join('\n'), context);
-  return { ...context.exported, $, els, calls, toasts, editors, tick, env, log: context.log, document, window };
+  return { ...context.exported, $, els, calls, toasts, editors, confirms, tick, env, fakeServer, log: context.log, document, window };
 }
 
+// Objects made inside the vm context have that context's prototypes; compare plain copies.
+const plain = (o) => JSON.parse(JSON.stringify(o));
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
-const notepadPuts = (calls) => calls.filter((c) => c.method === 'PUT' && c.url === '/api/notepad');
+const patches = (calls, id) => calls.filter((c) => c.method === 'PATCH' && (!id || c.url === `/api/notepads/${id}`));
+const htmlSaves = (calls, id) => patches(calls, id).filter((c) => 'html' in c.body);
+const items = (t) => t.$('notepad-items').children.map((li) => {
+  const btn = li.children[0];
+  return { title: btn.children.join(''), active: btn.className.split(' ').includes('active'), current: btn.attrs['aria-current'], click: () => btn.listeners.click[0]() };
+});
+const editor = (t) => t.editors[t.editors.length - 1];
+const item = (t, id) => t.state.data.notepads.find((n) => n.id === id);
 
 // ---------- Page structure ----------
 test('index.html: Notepad nav item sits directly below Dashboard, with its own view in <main>', () => {
   const home = HTML.indexOf('id="nav-home"');
-  const pad = HTML.indexOf('id="nav-notepad"');
-  assert.ok(home !== -1 && pad !== -1);
-  const between = HTML.slice(HTML.indexOf('</button>', home), pad);
+  const navPad = HTML.indexOf('id="nav-notepad"');
+  assert.ok(home !== -1 && navPad !== -1);
+  const between = HTML.slice(HTML.indexOf('</button>', home), navPad);
   assert.match(between, /^<\/button>\s*<button $/, 'nothing between the two nav items');
   assert.match(HTML, /<button id="nav-notepad" class="nav-item" type="button"><span class="nav-ico"><\/span>Notepad<\/button>/);
   const main = HTML.slice(HTML.indexOf('<main class="main">'), HTML.indexOf('</main>'));
   assert.match(main, /<div id="notepad-view" class="notepad" hidden>/);
   assert.ok(main.indexOf('id="notepad-view"') > main.indexOf('id="project-view"'));
-  assert.match(main, /id="notepad-status"/);
-  assert.match(main, /id="notepad-editor"/);
 });
 
-test('app.js wires the Notepad nav item and its icon', () => {
+test('index.html: the Notepad view is a list of notepads on the left and the selected one on the right', () => {
+  const view = HTML.slice(HTML.indexOf('<div id="notepad-view"'), HTML.indexOf('</main>'));
+  const list = view.slice(view.indexOf('<aside class="notepad-list"'), view.indexOf('</aside>'));
+  assert.ok(list.length > 0, 'list column');
+  assert.match(list, /<button id="new-notepad" class="icon-btn" type="button" title="New notepad" aria-label="New notepad"><\/button>/);
+  assert.match(list, /<ul id="notepad-items" class="notepad-items"><\/ul>/);
+  const pane = view.slice(view.indexOf('<section class="notepad-pane">'), view.indexOf('</section>'));
+  assert.ok(view.indexOf('<section class="notepad-pane">') > view.indexOf('</aside>'), 'pane after the list');
+  assert.match(pane, /<input id="notepad-title"[^>]*type="text"[^>]*maxlength="200"[^>]*aria-label="Notepad title"/);
+  assert.match(pane, /id="notepad-status"[^>]*aria-live="polite"/);
+  assert.match(pane, /<button id="delete-notepad" class="icon-btn" type="button" title="Delete notepad" aria-label="Delete notepad"><\/button>/);
+  assert.match(pane, /<div id="notepad-editor" class="notepad-editor"><\/div>/);
+  assert.match(pane, /<div id="notepad-empty"[^>]*hidden>/);
+  assert.match(pane, /<button id="notepad-empty-new" class="btn btn-primary" type="button"><span class="ico-plus"><\/span>New notepad<\/button>/);
+  // Title, status and delete sit above the editor.
+  assert.ok(pane.indexOf('id="notepad-title"') < pane.indexOf('id="notepad-editor"'));
+});
+
+test('app.js wires the Notepad nav item, list and title controls with their icons', () => {
   assert.match(APP, /\$\('nav-notepad'\)\.addEventListener\('click', openNotepad\);/);
   assert.match(APP, /document\.querySelector\('#nav-notepad \.nav-ico'\)\.replaceChildren\(icon\('notepad'\)\);/);
   assert.match(extractBlock('const ICONS = {'), /notepad: '<svg viewBox="0 0 24 24">/);
+  assert.match(APP, /setIcon\(\$\('new-notepad'\), 'plus'\);/);
+  assert.match(APP, /setIcon\(\$\('delete-notepad'\), 'trash'\);/);
+  assert.match(APP, /\$\('new-notepad'\)\.addEventListener\('click', newNotepad\);/);
+  assert.match(APP, /\$\('notepad-empty-new'\)\.addEventListener\('click', newNotepad\);/);
+  assert.match(APP, /\$\('delete-notepad'\)\.addEventListener\('click', deleteNotepad\);/);
+  assert.match(APP, /\$\('notepad-title'\)\.addEventListener\('change', saveNotepadTitle\);/);
+  assert.match(APP, /\$\('notepad-title'\)\.addEventListener\('keydown', onNotepadTitleKey\);/);
 });
 
-test('CSS: notepad view styles use theme variables and a tall editor', () => {
-  assert.match(CSS, /\.notepad \{[^}]*max-width:/);
+test('CSS: the Notepad view fills the main area: list column + pane, no max-width; stacks on small screens', () => {
+  const rule = cssRule('.notepad');
+  assert.doesNotMatch(rule, /max-width/);
+  assert.doesNotMatch(rule, /margin: 0 auto/);
+  assert.match(rule, /display: grid;/);
+  assert.match(rule, /grid-template-columns: 240px minmax\(0, 1fr\);/);
+  assert.match(cssRule('.notepad-pane'), /min-width: 0;/);
+  assert.doesNotMatch(cssRule('.notepad-pane'), /max-width/);
+  const small = CSS.slice(CSS.indexOf('.notepad-empty .btn'));
+  assert.match(small, /@media \(max-width: 760px\) \{\s*\.notepad \{ grid-template-columns: 1fr;/);
+  assert.match(cssRule('.notepad-item'), /text-overflow: ellipsis;[^}]*white-space: nowrap;/);
+  assert.match(CSS, /\.notepad-item\.active \{[^}]*background: var\(--accent-soft\)/);
+  assert.match(cssRule('.notepad-title'), /font-size: 30px; font-weight: 750;/);
   assert.match(CSS, /\.notepad-editor \.rt-area \{[^}]*min-height: 60vh;[^}]*max-height: none;/);
   assert.match(CSS, /\.notepad-status\.failed \{ color: var\(--danger\); \}/);
 });
 
-test('README describes the Notepad', () => {
-  assert.match(README, /\*\*Notepad:\*\* a single formatted scratch page/);
+test('README describes multiple notepads', () => {
+  const line = README.split('\n').find((l) => l.startsWith('- **Notepad:**'));
+  assert.ok(line);
+  assert.match(line, /as many formatted scratch pages \(notepads\)/);
+  assert.match(line, /listed on the left/);
+  assert.match(line, /\*\*Note 1\*\*, \*\*Note 2\*\*/);
+  assert.match(line, /rename/);
+  assert.match(line, /deletes the selected notepad permanently, after you confirm/);
+  assert.match(line, /Each notepad holds up to 200,000 characters/);
+  assert.match(line, /its content becomes \*\*Note 1\*\*/);
 });
 
 // ---------- Navigation ----------
@@ -180,7 +261,7 @@ test('leaving the Notepad for the dashboard or a project deactivates it', async 
   assert.strictEqual(t.$('nav-notepad').classList.contains('active'), false);
   assert.strictEqual(t.$('nav-home').classList.contains('active'), true);
 
-  t.state.data.projects.push({ id: 'p1', name: 'P', entries: [], updatedAt: new Date().toISOString() });
+  t.state.data.projects.push({ id: 'p1', name: 'P', entries: [], updatedAt: iso() });
   await t.openNotepad();
   await t.openProject('p1');
   assert.strictEqual(t.state.view, 'project');
@@ -205,10 +286,36 @@ test('a missing project still falls back to the dashboard, but the Notepad view 
   assert.strictEqual(t.state.view, 'notepad');
 });
 
+// ---------- List ----------
+test('the list shows every notepad in order with the first selected; the pane shows its title and content', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1', '<p>one</p>'), pad('b', 'Shopping', '<p>two</p>'), pad('c', 'Note 3')] });
+  await t.openNotepad();
+  assert.deepStrictEqual(items(t).map((i) => [i.title, i.active, i.current]), [['Note 1', true, 'true'], ['Shopping', false, undefined], ['Note 3', false, undefined]]);
+  assert.strictEqual(t.$('notepad-items').children[1].children[0].attrs.title, 'Shopping', 'full title on hover');
+  assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.strictEqual(t.editors.length, 1);
+  assert.strictEqual(t.editors[0].opts.html, '<p>one</p>');
+  assert.strictEqual(t.$('notepad-empty').hidden, true);
+  assert.strictEqual(t.$('notepad-head').hidden, false);
+  assert.strictEqual(t.$('notepad-editor').hidden, false);
+});
+
+test('with no notepads the pane shows an empty state with a New notepad button, which gets focus', async () => {
+  const t = load({ notepads: [] });
+  await t.openNotepad();
+  assert.deepStrictEqual(items(t), []);
+  assert.strictEqual(t.$('notepad-empty').hidden, false);
+  assert.strictEqual(t.$('notepad-head').hidden, true);
+  assert.strictEqual(t.$('notepad-editor').hidden, true);
+  assert.strictEqual(t.editors.length, 0, 'no editor without a notepad');
+  assert.strictEqual(t.$('notepad-status').textContent, '');
+  t.tick(50);
+  assert.strictEqual(t.$('notepad-empty-new').focused, 1);
+});
+
 // ---------- Editor ----------
 test('the Notepad uses one RichText editor with the saved content, kept across renders', async () => {
-  const t = load();
-  t.resetNotepad({ html: '<p><b>hi</b></p>', updatedAt: new Date().toISOString() });
+  const t = load({ notepads: [pad('a', 'Note 1', '<p><b>hi</b></p>')] });
   await t.openNotepad();
   assert.strictEqual(t.editors.length, 1);
   const { opts } = t.editors[0];
@@ -231,10 +338,283 @@ test('the formatting editor is the same RichText.editor as entry notes', () => {
   assert.match(extractBlock('function renderEditor(p, entry) {'), noteAsk);
 });
 
-// ---------- Autosave ----------
-test('changes are saved about 1 s after the last edit, with Saving… then Saved', async () => {
+// ---------- Select ----------
+test('clicking another notepad shows its title and content in a new editor (one mounted at a time)', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1', '<p>one</p>'), pad('b', 'Shopping', '<p>two</p>')] });
+  await t.openNotepad();
+  t.tick(50);
+  items(t)[1].click();
+  await flush();
+  assert.strictEqual(t.state.notepadId, 'b');
+  assert.strictEqual(t.editors.length, 2);
+  assert.strictEqual(editor(t).opts.html, '<p>two</p>');
+  assert.deepStrictEqual(t.$('notepad-editor').children, [editor(t).el], 'only the new editor is mounted');
+  assert.strictEqual(t.$('notepad-title').value, 'Shopping');
+  assert.deepStrictEqual(items(t).map((i) => i.active), [false, true]);
+  t.tick(50);
+  assert.strictEqual(editor(t).focused, 1, 'its editor gets focus');
+  // Clicking the selected one again does nothing.
+  items(t)[1].click();
+  await flush();
+  assert.strictEqual(t.editors.length, 2);
+  assert.deepStrictEqual(t.calls, [], 'nothing to save');
+});
+
+test('switching notepads first saves the pending change of the current one, to that notepad', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2', '<p>b</p>')] });
+  await t.openNotepad();
+  t.editors[0].opts.onChange('<p>typed in a</p>');
+  await t.selectNotepad('b');
+  assert.deepStrictEqual(htmlSaves(t.calls).map((c) => [c.url, c.body.html]), [['/api/notepads/a', '<p>typed in a</p>']]);
+  assert.strictEqual(item(t, 'a').html, '<p>typed in a</p>');
+  assert.strictEqual(item(t, 'b').html, '<p>b</p>', 'the other notepad is untouched');
+  assert.strictEqual(t.state.notepadId, 'b');
+  assert.strictEqual(t.notepadBusy(), false);
+  t.tick(5000);
+  assert.strictEqual(htmlSaves(t.calls).length, 1, 'the debounce timer was cleared');
+  // Typing now goes to b.
+  editor(t).opts.onChange('<p>typed in b</p>');
+  t.tick(1000);
+  await flush();
+  assert.deepStrictEqual(htmlSaves(t.calls).map((c) => c.url), ['/api/notepads/a', '/api/notepads/b']);
+  assert.strictEqual(item(t, 'b').html, '<p>typed in b</p>');
+});
+
+test('a late change from an old editor still goes to the notepad it was typed in', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  const oldChange = t.editors[0].opts.onChange;
+  await t.selectNotepad('b');
+  oldChange('<p>late a</p>');
+  t.tick(1000);
+  await flush();
+  assert.deepStrictEqual(htmlSaves(t.calls).map((c) => c.url), ['/api/notepads/a']);
+  assert.strictEqual(item(t, 'a').html, '<p>late a</p>');
+  assert.strictEqual(item(t, 'b').html, '');
+});
+
+test('if the pending change cannot be saved, the notepad stays selected so the change is not lost', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  t.env.respond = () => Promise.reject(Object.assign(new Error('Disk full'), { status: 500 }));
+  t.editors[0].opts.onChange('<p>keep</p>');
+  await t.selectNotepad('b');
+  assert.strictEqual(t.state.notepadId, 'a');
+  assert.strictEqual(t.editors.length, 1);
+  assert.deepStrictEqual(plain(t.state.notepadPending), { id: 'a', html: '<p>keep</p>' });
+  assert.strictEqual(t.$('notepad-status').textContent, 'Not saved: Disk full');
+});
+
+// ---------- New ----------
+test('New notepad creates one via POST, adds it at the end, selects it and focuses its editor', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  t.tick(50);
+  await t.newNotepad();
+  assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['POST /api/notepads']);
+  assert.deepStrictEqual(t.state.data.notepads.map((n) => n.id), ['a', 'b', 'new1']);
+  assert.strictEqual(t.state.notepadId, 'new1');
+  assert.deepStrictEqual(items(t).map((i) => [i.title, i.active]), [['Note 1', false], ['Note 2', false], ['Note 10', true]]);
+  assert.strictEqual(t.$('notepad-title').value, 'Note 10', 'the title the server picked');
+  assert.strictEqual(editor(t).opts.html, '');
+  assert.deepStrictEqual(t.$('notepad-editor').children, [editor(t).el]);
+  t.tick(50);
+  assert.strictEqual(editor(t).focused, 1);
+});
+
+test('New notepad from the empty state replaces it with the new notepad', async () => {
+  const t = load({ notepads: [] });
+  await t.openNotepad();
+  await t.newNotepad();
+  assert.strictEqual(t.$('notepad-empty').hidden, true);
+  assert.strictEqual(t.$('notepad-head').hidden, false);
+  assert.strictEqual(t.editors.length, 1);
+  assert.deepStrictEqual(items(t).map((i) => i.title), ['Note 10']);
+});
+
+test('New notepad saves a pending change first; a failed create shows a toast and keeps the selection', async () => {
   const t = load();
-  t.resetNotepad(undefined);
+  await t.openNotepad();
+  t.editors[0].opts.onChange('<p>x</p>');
+  t.env.respond = (m, u, b) => (m === 'POST' ? Promise.reject(Object.assign(new Error('Disk full'), { status: 500 })) : t.fakeServer(m, u, b));
+  await t.newNotepad();
+  assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['PATCH /api/notepads/a', 'POST /api/notepads']);
+  assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
+  assert.strictEqual(t.state.notepadId, 'a');
+  assert.strictEqual(t.state.data.notepads.length, 1);
+});
+
+// ---------- Rename ----------
+test('changing the title saves it (trimmed) with PATCH {title} and updates the list', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  t.$('notepad-title').value = '  Groceries  ';
+  await t.saveNotepadTitle();
+  assert.deepStrictEqual(plain(t.calls.map((c) => [c.method, c.url, c.body])),[['PATCH', '/api/notepads/a', { title: 'Groceries' }]]);
+  assert.strictEqual(item(t, 'a').title, 'Groceries');
+  assert.strictEqual(item(t, 'a').html, '', 'content untouched by the rename response');
+  assert.deepStrictEqual(items(t).map((i) => i.title), ['Groceries', 'Note 2']);
+  assert.strictEqual(t.$('notepad-title').value, 'Groceries');
+  assert.strictEqual(t.editors.length, 1, 'the editor is not rebuilt (caret stays)');
+  // Titles are capped at 200 characters.
+  t.$('notepad-title').value = 'x'.repeat(250);
+  await t.saveNotepadTitle();
+  assert.strictEqual(t.calls[1].body.title.length, 200);
+});
+
+test('an empty, whitespace-only or unchanged title is not saved and the previous one comes back', async () => {
+  const t = load();
+  await t.openNotepad();
+  for (const v of ['', '   ', 'Note 1', ' Note 1 ']) {
+    t.$('notepad-title').value = v;
+    await t.saveNotepadTitle();
+    assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  }
+  assert.deepStrictEqual(t.calls, []);
+});
+
+test('Enter in the title field commits it (blur); Esc restores the previous title', async () => {
+  const t = load();
+  await t.openNotepad();
+  const input = t.$('notepad-title');
+  const keyEv = (k) => ({ key: k, target: input, prevented: false, preventDefault() { this.prevented = true; } });
+  input.value = 'Renamed';
+  const enter = keyEv('Enter');
+  t.onNotepadTitleKey(enter);
+  assert.strictEqual(enter.prevented, true);
+  assert.strictEqual(input.blurred, 1, 'leaving the field fires change, which saves');
+  input.value = 'Oops';
+  const esc = keyEv('Escape');
+  t.onNotepadTitleKey(esc);
+  assert.strictEqual(esc.prevented, true);
+  assert.strictEqual(input.value, 'Note 1');
+  assert.strictEqual(input.blurred, 2);
+  assert.deepStrictEqual(t.calls, [], 'Esc saves nothing');
+  // Other keys are left alone.
+  const other = keyEv('a');
+  t.onNotepadTitleKey(other);
+  assert.strictEqual(other.prevented, false);
+});
+
+test('a failed rename shows a toast and the previous title comes back', async () => {
+  const t = load();
+  await t.openNotepad();
+  t.env.respond = () => Promise.reject(Object.assign(new Error('Disk full'), { status: 500 }));
+  t.$('notepad-title').value = 'New name';
+  await t.saveNotepadTitle();
+  assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
+  assert.strictEqual(item(t, 'a').title, 'Note 1');
+  assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+});
+
+test('re-rendering never overwrites the title field while it has focus', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  const input = t.$('notepad-title');
+  t.document.activeElement = input;
+  input.value = 'Half-typ';
+  // e.g. a content save finishing, or the rename of another notepad re-rendering the list.
+  t.editors[0].opts.onChange('<p>x</p>');
+  t.tick(1000);
+  await flush();
+  t.renderMain();
+  assert.strictEqual(input.value, 'Half-typ');
+  t.document.activeElement = null;
+  t.renderMain();
+  assert.strictEqual(input.value, 'Note 1');
+});
+
+// ---------- Delete ----------
+test('deleting asks first; Cancel keeps the notepad', async () => {
+  const t = load();
+  await t.openNotepad();
+  t.env.confirm = false;
+  await t.deleteNotepad();
+  assert.strictEqual(t.confirms.length, 1);
+  assert.strictEqual(t.confirms[0][0], 'Delete notepad?');
+  assert.match(t.confirms[0][1], /"Note 1" will be deleted permanently\. This can't be undone\./);
+  assert.strictEqual(t.confirms[0][2], 'Delete');
+  assert.deepStrictEqual(t.calls, []);
+  assert.strictEqual(t.state.data.notepads.length, 1);
+});
+
+test('deleting removes the notepad and selects the next one, or the previous one if it was last', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1', '<p>a</p>'), pad('b', 'Note 2', '<p>b</p>'), pad('c', 'Note 3', '<p>c</p>')] });
+  await t.openNotepad();
+  await t.selectNotepad('b');
+  await t.deleteNotepad();
+  assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['DELETE /api/notepads/b']);
+  assert.deepStrictEqual(t.state.data.notepads.map((n) => n.id), ['a', 'c']);
+  assert.strictEqual(t.state.notepadId, 'c', 'the next one');
+  assert.strictEqual(editor(t).opts.html, '<p>c</p>');
+  assert.deepStrictEqual(items(t).map((i) => [i.title, i.active]), [['Note 1', false], ['Note 3', true]]);
+  assert.deepStrictEqual(t.toasts, [{ msg: 'Notepad deleted', err: false }]);
+
+  await t.deleteNotepad();
+  assert.strictEqual(t.state.notepadId, 'a', 'the previous one when the last is deleted');
+  assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+});
+
+test('deleting the only notepad shows the empty state', async () => {
+  const t = load();
+  await t.openNotepad();
+  t.tick(50);
+  await t.deleteNotepad();
+  assert.deepStrictEqual(t.state.data.notepads, []);
+  assert.strictEqual(t.state.notepadId, null);
+  assert.strictEqual(t.state.notepadEditor, null);
+  assert.deepStrictEqual(t.$('notepad-editor').children, []);
+  assert.strictEqual(t.$('notepad-empty').hidden, false);
+  assert.strictEqual(t.$('notepad-head').hidden, true);
+  t.tick(50);
+  assert.strictEqual(t.$('notepad-empty-new').focused, 1);
+});
+
+test('deleting drops its unsaved change instead of saving it', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  t.editors[0].opts.onChange('<p>never mind</p>');
+  await t.deleteNotepad();
+  t.tick(5000);
+  await flush();
+  assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['DELETE /api/notepads/a']);
+  assert.strictEqual(t.notepadBusy(), false);
+  assert.strictEqual(t.state.notepadId, 'b');
+});
+
+test('a save in flight finishes before the delete, and its response does not bring the notepad back', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  let finish;
+  t.env.respond = (m, u, b) => (m === 'PATCH' ? new Promise((r) => { finish = () => r({ id: 'a', html: b.html, updatedAt: iso() }); }) : t.fakeServer(m, u, b));
+  t.editors[0].opts.onChange('<p>in flight</p>');
+  t.tick(1000);
+  const deleting = t.deleteNotepad();
+  await flush();
+  assert.deepStrictEqual(t.calls.map((c) => c.method), ['PATCH'], 'DELETE waits for the save');
+  finish();
+  await deleting;
+  assert.deepStrictEqual(t.calls.map((c) => c.method), ['PATCH', 'DELETE']);
+  assert.deepStrictEqual(t.state.data.notepads.map((n) => n.id), ['b']);
+});
+
+test('a save response for a notepad deleted meanwhile is ignored', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  let finish;
+  t.env.respond = (m, u, b) => new Promise((r) => { finish = () => r({ id: 'a', html: b.html, updatedAt: iso() }); });
+  t.editors[0].opts.onChange('<p>late</p>');
+  t.tick(1000);
+  t.state.data.notepads.splice(0, 1); // gone (e.g. deleted from another tab and reloaded)
+  finish();
+  await flush();
+  assert.deepStrictEqual(t.state.data.notepads.map((n) => n.id), ['b']);
+  assert.strictEqual(item(t, 'b').html, '');
+});
+
+// ---------- Autosave ----------
+test('changes are saved about 1 s after the last edit via PATCH /api/notepads/:id, with Saving… then Saved', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1', '', null)] });
   await t.openNotepad();
   assert.strictEqual(t.$('notepad-status').textContent, 'Saved automatically as you type');
   const { onChange } = t.editors[0].opts;
@@ -244,46 +624,46 @@ test('changes are saved about 1 s after the last edit, with Saving… then Saved
   assert.strictEqual(t.$('notepad-status').textContent, 'Saving…');
   assert.ok(t.notepadBusy());
   t.tick(999);
-  assert.strictEqual(notepadPuts(t.calls).length, 0, 'debounced');
+  assert.strictEqual(patches(t.calls).length, 0, 'debounced');
   t.tick(1);
-  assert.strictEqual(notepadPuts(t.calls).length, 1);
-  assert.deepStrictEqual(Object.keys(notepadPuts(t.calls)[0].body), ['html']);
-  assert.strictEqual(notepadPuts(t.calls)[0].body.html, '<p>ab</p>', 'sanitised before saving');
+  assert.strictEqual(patches(t.calls).length, 1);
+  assert.strictEqual(patches(t.calls)[0].url, '/api/notepads/a');
+  assert.deepStrictEqual(Object.keys(patches(t.calls)[0].body), ['html']);
+  assert.strictEqual(patches(t.calls)[0].body.html, '<p>ab</p>', 'sanitised before saving');
   await flush();
   assert.strictEqual(t.$('notepad-status').textContent, 'Saved · just now');
   assert.strictEqual(t.$('notepad-status').classList.contains('failed'), false);
-  assert.strictEqual(t.state.notepad.html, '<p>ab</p>');
+  assert.strictEqual(item(t, 'a').html, '<p>ab</p>');
+  assert.strictEqual(item(t, 'a').title, 'Note 1', 'a content save leaves the title alone');
   assert.strictEqual(t.notepadBusy(), false);
 });
 
 test('only one save runs at a time; a newer change is saved after it', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   const { onChange } = t.editors[0].opts;
   const pending = [];
-  t.env.respond = (m, u, body) => new Promise((r) => pending.push(() => r({ html: body.html, updatedAt: new Date().toISOString() })));
+  t.env.respond = (m, u, body) => new Promise((r) => pending.push(() => r({ html: body.html, updatedAt: iso() })));
   onChange('<p>1</p>');
   t.tick(1000);
-  assert.strictEqual(notepadPuts(t.calls).length, 1);
+  assert.strictEqual(patches(t.calls).length, 1);
   onChange('<p>12</p>');
   t.tick(1000);
   await flush();
-  assert.strictEqual(notepadPuts(t.calls).length, 1, 'waits for the first save');
+  assert.strictEqual(patches(t.calls).length, 1, 'waits for the first save');
   pending.shift()();
   await flush();
-  assert.strictEqual(notepadPuts(t.calls).length, 2);
-  assert.strictEqual(notepadPuts(t.calls)[1].body.html, '<p>12</p>');
+  assert.strictEqual(patches(t.calls).length, 2);
+  assert.strictEqual(patches(t.calls)[1].body.html, '<p>12</p>');
   assert.strictEqual(t.$('notepad-status').textContent, 'Saving…');
   pending.shift()();
   await flush();
-  assert.strictEqual(t.state.notepad.html, '<p>12</p>');
+  assert.strictEqual(item(t, 'a').html, '<p>12</p>');
   assert.strictEqual(t.$('notepad-status').textContent, 'Saved · just now');
 });
 
 test('a failed save shows an error toast and status, keeps the change and retries on the next edit', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   const { onChange } = t.editors[0].opts;
   t.env.respond = () => Promise.reject(Object.assign(new Error('Disk full'), { status: 500 }));
@@ -293,19 +673,31 @@ test('a failed save shows an error toast and status, keeps the change and retrie
   assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
   assert.strictEqual(t.$('notepad-status').textContent, 'Not saved: Disk full');
   assert.strictEqual(t.$('notepad-status').classList.contains('failed'), true);
-  assert.strictEqual(t.state.notepadPending, '<p>keep</p>');
+  assert.deepStrictEqual(plain(t.state.notepadPending), { id: 'a', html: '<p>keep</p>' });
 
-  t.env.respond = (m, u, body) => Promise.resolve({ html: body.html, updatedAt: new Date().toISOString() });
+  t.env.respond = t.fakeServer;
   onChange('<p>keep!</p>');
   t.tick(1000);
   await flush();
-  assert.strictEqual(t.state.notepad.html, '<p>keep!</p>');
+  assert.strictEqual(item(t, 'a').html, '<p>keep!</p>');
   assert.strictEqual(t.$('notepad-status').classList.contains('failed'), false);
+});
+
+test('a failed save that succeeds on retry (when leaving) no longer shows "Not saved"', async () => {
+  const t = load();
+  await t.openNotepad();
+  t.env.respond = () => Promise.reject(Object.assign(new Error('Disk full'), { status: 500 }));
+  t.editors[0].opts.onChange('<p>keep</p>');
+  t.tick(1000);
+  await flush();
+  t.env.respond = t.fakeServer;
+  await t.flushNotepad();
+  assert.strictEqual(t.state.notepadError, null);
+  assert.strictEqual(t.$('notepad-status').textContent, 'Saved · just now');
 });
 
 test('a 401 during save shows no extra error toast (api() already shows the unlock screen)', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   t.env.respond = () => Promise.reject(Object.assign(new Error('Locked'), { status: 401 }));
   t.editors[0].opts.onChange('<p>x</p>');
@@ -316,7 +708,6 @@ test('a 401 during save shows no extra error toast (api() already shows the unlo
 
 test('an oversized notepad is not sent cut short: it shows "Not saved" and keeps the change', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   // The editor holds more than the limit; RichText.sanitize() would have cut what onChange receives.
   let inner = '<p>' + 'x'.repeat(200000) + '</p>';
@@ -325,7 +716,7 @@ test('an oversized notepad is not sent cut short: it shows "Not saved" and keeps
   t.editors[0].opts.onChange('<p>' + 'x'.repeat(199993) + '</p>');
   t.tick(1000);
   await flush();
-  assert.strictEqual(notepadPuts(t.calls).length, 0, 'nothing is sent');
+  assert.strictEqual(patches(t.calls).length, 0, 'nothing is sent');
   assert.match(t.$('notepad-status').textContent, /^Not saved: Too long to save: the notepad is limited to 200,000 characters/);
   assert.strictEqual(t.$('notepad-status').classList.contains('failed'), true);
   assert.strictEqual(t.toasts.length, 1);
@@ -333,7 +724,7 @@ test('an oversized notepad is not sent cut short: it shows "Not saved" and keeps
   assert.ok(t.notepadBusy(), 'the change stays pending');
   assert.strictEqual(fire(), true, 'closing the tab is still guarded');
   await t.goHome();
-  assert.strictEqual(notepadPuts(t.calls).length, 0, 'leaving does not send it cut short either');
+  assert.strictEqual(patches(t.calls).length, 0, 'leaving does not send it cut short either');
 
   // After shortening, it saves normally.
   await t.openNotepad();
@@ -341,64 +732,67 @@ test('an oversized notepad is not sent cut short: it shows "Not saved" and keeps
   t.editors[0].opts.onChange(inner);
   t.tick(1000);
   await flush();
-  assert.strictEqual(notepadPuts(t.calls).length, 1);
-  assert.strictEqual(t.state.notepad.html, '<p>short</p>');
+  assert.strictEqual(patches(t.calls).length, 1);
+  assert.strictEqual(item(t, 'a').html, '<p>short</p>');
   assert.strictEqual(t.$('notepad-status').textContent, 'Saved · just now');
 });
 
 test('a 413 from the server (content too long) shows "Not saved" and keeps the change', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   t.env.respond = () => Promise.reject(Object.assign(new Error('Too long to save: the notepad is limited to 200,000 characters of formatted text. Remove some text.'), { status: 413 }));
   t.editors[0].opts.onChange('<p>big</p>');
   t.tick(1000);
   await flush();
-  assert.strictEqual(notepadPuts(t.calls).length, 1);
+  assert.strictEqual(patches(t.calls).length, 1);
   assert.match(t.$('notepad-status').textContent, /^Not saved: Too long to save/);
   assert.strictEqual(t.$('notepad-status').classList.contains('failed'), true);
   assert.strictEqual(t.toasts.length, 1);
-  assert.strictEqual(t.state.notepadPending, '<p>big</p>');
-  assert.strictEqual(t.state.notepad.html, '', 'not reported as saved');
+  assert.deepStrictEqual(plain(t.state.notepadPending), { id: 'a', html: '<p>big</p>' });
+  assert.strictEqual(item(t, 'a').html, '', 'not reported as saved');
 });
 
 // ---------- Flush on leave / lock ----------
 test('leaving the Notepad saves a pending change at once', async () => {
   for (const leave of [(t) => t.goHome(), (t) => t.openProject('p1')]) {
     const t = load();
-    t.state.data.projects.push({ id: 'p1', name: 'P', entries: [], updatedAt: new Date().toISOString() });
-    t.resetNotepad(null);
+    t.state.data.projects.push({ id: 'p1', name: 'P', entries: [], updatedAt: iso() });
     await t.openNotepad();
     t.editors[0].opts.onChange('<p>last second</p>');
     await leave(t);
-    assert.strictEqual(notepadPuts(t.calls).length, 1);
-    assert.strictEqual(notepadPuts(t.calls)[0].body.html, '<p>last second</p>');
+    assert.strictEqual(patches(t.calls).length, 1);
+    assert.strictEqual(patches(t.calls)[0].url, '/api/notepads/a');
+    assert.strictEqual(patches(t.calls)[0].body.html, '<p>last second</p>');
     assert.strictEqual(t.notepadBusy(), false);
     t.tick(5000);
-    assert.strictEqual(notepadPuts(t.calls).length, 1, 'the debounce timer was cleared');
+    assert.strictEqual(patches(t.calls).length, 1, 'the debounce timer was cleared');
   }
 });
 
 test('locking saves a pending change before /api/lock', async () => {
-  const t = load();
-  t.resetNotepad(null);
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
   await t.openNotepad();
-  t.editors[0].opts.onChange('<p>before lock</p>');
+  await t.selectNotepad('b');
+  editor(t).opts.onChange('<p>before lock</p>');
   await t.lockNow();
-  assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['PUT /api/notepad', 'POST /api/lock']);
+  assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['PATCH /api/notepads/b', 'POST /api/lock']);
   assert.strictEqual(t.calls[0].body.html, '<p>before lock</p>');
 });
 
-test('locking with nothing pending does not write the notepad', async () => {
+test('locking with nothing pending does not write a notepad', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.lockNow();
   assert.deepStrictEqual(t.calls.map((c) => `${c.method} ${c.url}`), ['POST /api/lock']);
 });
 
+test('Stop and the update restart also save a pending notepad change first', () => {
+  assert.match(extractBlock('async function stopApp() {'), /await flushNotepad\(\);\s*try \{ await api\('POST', '\/api\/shutdown'\)/);
+  assert.match(extractBlock('async function restartNow() {'), /await flushNotepad\(\);/);
+  assert.match(APP, /const safeToReload = \(\) => [^\n]*!notepadBusy\(\)/);
+});
+
 test('closing the tab with a pending notepad save is blocked', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   const fire = () => { const e = { prevented: false, preventDefault() { this.prevented = true; } }; t.window.listeners.beforeunload[0](e); return e.prevented; };
   assert.strictEqual(fire(), false);
@@ -410,46 +804,79 @@ test('closing the tab with a pending notepad save is blocked', async () => {
 });
 
 // ---------- Sessions ----------
-test('unlocking loads the notepad from /api/data and a new session never shows the old content', async () => {
-  const t = load();
+test('unlocking loads the notepads from /api/data and a new session never shows the old ones', async () => {
+  const t = load({ notepads: [] });
   t.env.respond = (m, url) => (url === '/api/data'
-    ? Promise.resolve({ projects: [], notepad: { html: '<p>from vault</p>', updatedAt: '2026-01-01T00:00:00.000Z' } })
+    ? Promise.resolve({ projects: [], notepads: [pad('v1', 'From vault', '<p>from vault</p>'), pad('v2', 'Second')] })
     : Promise.resolve({ ok: true }));
   await t.enterApp();
   assert.strictEqual(t.state.view, 'home');
   await t.openNotepad();
   assert.strictEqual(t.editors[0].opts.html, '<p>from vault</p>');
-  assert.deepStrictEqual(t.calls.map((c) => c.url), ['/api/data'], 'no extra request for the notepad');
+  assert.deepStrictEqual(items(t).map((i) => i.title), ['From vault', 'Second']);
+  assert.strictEqual(t.$('notepad-title').value, 'From vault');
+  assert.deepStrictEqual(t.calls.map((c) => c.url), ['/api/data'], 'no extra request for the notepads');
 
   await t.lockNow();
   assert.strictEqual(t.state.notepadEditor, null);
+  assert.strictEqual(t.state.notepadId, null);
   assert.deepStrictEqual(t.$('notepad-editor').children, [], 'editor removed from the page');
-  assert.strictEqual(t.state.notepad.html, '');
+  assert.deepStrictEqual(t.$('notepad-items').children, [], 'list cleared');
+  assert.strictEqual(t.$('notepad-title').value, '', 'title cleared');
+  assert.strictEqual(t.$('notepad-status').textContent, '');
 
-  t.env.respond = () => Promise.resolve({ projects: [] }); // a vault without a notepad
+  t.env.respond = () => Promise.resolve({ projects: [], notepads: [pad('w1', 'Other vault')] });
   await t.enterApp();
   await t.openNotepad();
   assert.strictEqual(t.editors.length, 2, 'a fresh editor for the new session');
-  assert.strictEqual(t.editors[1].opts.html, '');
+  assert.deepStrictEqual(items(t).map((i) => i.title), ['Other vault']);
+  assert.strictEqual(t.$('notepad-title').value, 'Other vault');
+
+  // A vault without the field (brand-new) shows the empty state.
+  await t.lockNow();
+  t.env.respond = () => Promise.resolve({ projects: [] });
+  await t.enterApp();
+  await t.openNotepad();
+  assert.strictEqual(t.state.data.notepads.length, 0);
+  assert.strictEqual(t.$('notepad-empty').hidden, false);
 });
 
 test('a save that finishes after locking does not leak into the next session', async () => {
   const t = load();
-  t.resetNotepad(null);
   await t.openNotepad();
   let finish;
-  t.env.respond = (m, u, body) => (u === '/api/notepad' ? new Promise((r) => { finish = () => r({ html: body.html, updatedAt: 'x' }); }) : Promise.resolve({ ok: true }));
+  t.env.respond = (m, u, body) => (m === 'PATCH' ? new Promise((r) => { finish = () => r({ html: body.html, updatedAt: 'x' }); }) : Promise.resolve({ ok: true }));
   t.editors[0].opts.onChange('<p>old</p>');
   t.tick(1000);
-  t.resetNotepad(null); // what showAuth() does on auto-lock
+  // What showAuth() + enterApp() do on auto-lock and unlock: same notepad id in the next session.
+  t.state.data = { projects: [], notepads: [pad('a', 'Note 1')] };
+  t.resetNotepad();
   finish();
   await flush();
-  assert.strictEqual(t.state.notepad.html, '');
+  assert.strictEqual(item(t, 'a').html, '');
+  assert.strictEqual(t.state.notepadError, null);
+});
+
+test('create, rename and delete that finish after locking do not touch the next session', async () => {
+  for (const act of [(t) => t.newNotepad(), (t) => { t.$('notepad-title').value = 'X'; return t.saveNotepadTitle(); }, (t) => t.deleteNotepad()]) {
+    const t = load();
+    await t.openNotepad();
+    let finish;
+    t.env.respond = (m, u, b) => new Promise((r) => { finish = () => r(m === 'POST' ? pad('late', 'Late') : { ok: true, title: 'X', updatedAt: iso() }); });
+    const p = act(t);
+    await flush();
+    const next = [pad('a', 'Note 1')];
+    t.state.data = { projects: [], notepads: next };
+    t.resetNotepad();
+    finish();
+    await p;
+    assert.deepStrictEqual(t.state.data.notepads, [pad('a', 'Note 1', '', next[0].updatedAt)]);
+  }
 });
 
 test('showAuth and enterApp reset the notepad state', () => {
-  assert.match(extractBlock('function showAuth(mode) {'), /resetNotepad\(null\);/);
-  assert.match(extractBlock('async function enterApp() {'), /resetNotepad\(state\.data\.notepad\);/);
+  assert.match(extractBlock('function showAuth(mode) {'), /state\.data = null;[\s\S]*resetNotepad\(\);/);
+  assert.match(extractBlock('async function enterApp() {'), /state\.data = await api\('GET', '\/api\/data'\);\s*if \(!Array\.isArray\(state\.data\.notepads\)\) state\.data\.notepads = \[\];\s*resetNotepad\(\);/);
 });
 
 // ---------- Keyboard ----------
@@ -469,6 +896,21 @@ function projectView() {
   return t;
 }
 const BODY = { tagName: 'BODY', isContentEditable: false };
+
+test('typing "n" or "/" in the notepad title field or editor does not trigger the global shortcuts', async () => {
+  const t = load();
+  t.$('modal').hidden = true;
+  t.$('app').hidden = false;
+  await t.openNotepad();
+  const title = t.$('notepad-title');
+  const editable = { tagName: 'DIV', isContentEditable: true };
+  for (const el of [title, editable]) {
+    for (const k of ['n', 'N', '/']) assert.strictEqual(key(t, k, el, { target: el }).prevented, false, `${el.tagName} ${k}`);
+  }
+  assert.strictEqual(t.$('entry-search').focused, 0);
+  assert.ok(!t.log.includes('startEdit'));
+  assert.strictEqual(t.state.view, 'notepad');
+});
 
 test('typing "n" in entry editor fields (note, header, key/value, text, select) does not start a new entry', () => {
   const t = projectView();
@@ -529,11 +971,7 @@ test('Ctrl+L locks even from inside a note editor', async () => {
 });
 
 test('typing "/" or "N" in a formatted editor does not trigger the global shortcuts', async () => {
-  const t = load({ view: 'project' });
-  t.$('modal').hidden = true;
-  t.$('app').hidden = false;
-  t.state.data.projects.push({ id: 'p1', name: 'P', entries: [] });
-  t.state.projectId = 'p1';
+  const t = projectView();
   const editable = { tagName: 'DIV', isContentEditable: true };
   assert.strictEqual(key(t, '/', editable).prevented, false);
   assert.strictEqual(t.$('entry-search').focused, 0);
@@ -541,10 +979,9 @@ test('typing "/" or "N" in a formatted editor does not trigger the global shortc
   assert.ok(!t.log.includes('startEdit'));
 
   // Outside an editor the shortcuts still work.
-  const body = { tagName: 'BODY', isContentEditable: false };
-  assert.strictEqual(key(t, '/', body).prevented, true);
+  assert.strictEqual(key(t, '/', BODY).prevented, true);
   assert.strictEqual(t.$('entry-search').focused, 1);
-  assert.strictEqual(key(t, 'n', body).prevented, true);
+  assert.strictEqual(key(t, 'n', BODY).prevented, true);
   assert.ok(t.log.includes('startEdit'));
   // And still not in plain inputs.
   assert.strictEqual(key(t, '/', { tagName: 'INPUT', type: 'text' }).prevented, false);

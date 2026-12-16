@@ -65,10 +65,11 @@
     sortDirty: false,
     showArchivedEntries: false,
     showArchivedProjects: false,
-    notepad: null,         // { html, updatedAt } as last saved
-    notepadPending: null,  // html typed but not saved yet
+    notepadId: null,       // the selected notepad (notepads live in state.data.notepads)
+    notepadPending: null,  // { id, html } typed but not saved yet
     notepadError: null,    // message of the last failed save
     notepadEditor: null,   // the mounted RichText editor (kept across renders)
+    notepadEditorId: null, // the notepad the mounted editor shows
   };
 
   // ---------- API ----------
@@ -248,7 +249,7 @@
     state.data = null;
     state.editing = null; state.draft = null; state.dirty = false;
     state.sorting = false; state.sortDirty = false;
-    resetNotepad(null);
+    resetNotepad();
     closeModal(null);
     $('app').hidden = true;
     $('auth').hidden = false;
@@ -374,7 +375,8 @@
 
   async function enterApp() {
     state.data = await api('GET', '/api/data');
-    resetNotepad(state.data.notepad);
+    if (!Array.isArray(state.data.notepads)) state.data.notepads = [];
+    resetNotepad();
     $('auth').hidden = true;
     $('app').hidden = false;
     if (!state.data.projects.find((p) => p.id === state.projectId)) state.projectId = null;
@@ -510,7 +512,7 @@
     state.view = 'notepad';
     render();
     $('app').querySelector('.main').scrollTop = 0;
-    setTimeout(() => state.notepadEditor?.focus(), 20);
+    setTimeout(() => (state.notepadEditor || $('notepad-empty-new')).focus(), 20);
   }
 
   async function toggleFavorite(p) {
@@ -669,53 +671,91 @@
   }
 
   // ---------- Notepad ----------
-  // One formatted scratch page, saved automatically about a second after the last change.
+  // Titled formatted scratch pages: a list on the left, the selected one on the right.
+  // Content is saved automatically about a second after the last change.
   const NOTEPAD_DELAY = 1000;
   let notepadTimer = null;
   let notepadSaving = null;   // the save in flight (only one at a time)
   let notepadSession = 0;     // bumped on lock/unlock so a late save can't touch the next session
 
-  /** Forgets the notepad of the previous session; `saved` is data.notepad from /api/data. */
-  function resetNotepad(saved) {
+  const notepads = () => state.data?.notepads || [];
+  const currentNotepad = () => notepads().find((n) => n.id === state.notepadId) || null;
+
+  function dropNotepadEditor() {
+    state.notepadEditor = null;
+    state.notepadEditorId = null;
+    $('notepad-editor').replaceChildren();
+  }
+
+  /** Forgets the notepads of the previous session and selects the first one of state.data (if any). */
+  function resetNotepad() {
     clearTimeout(notepadTimer); notepadTimer = null;
     notepadSession++;
-    state.notepad = saved ? { html: saved.html || '', updatedAt: saved.updatedAt || null } : { html: '', updatedAt: null };
+    state.notepadId = notepads()[0]?.id || null;
     state.notepadPending = null;
     state.notepadError = null;
-    state.notepadEditor = null;
-    $('notepad-editor').replaceChildren();
+    dropNotepadEditor();
+    $('notepad-items').replaceChildren();
+    $('notepad-title').value = '';
     $('notepad-status').textContent = '';
   }
 
   const notepadBusy = () => state.notepadPending != null || !!notepadSaving;
 
   function renderNotepad() {
-    // Built once per session and kept mounted, so re-renders never move the caret.
-    if (!state.notepadEditor) {
+    const list = notepads();
+    let cur = currentNotepad();
+    if (!cur && list.length) { cur = list[0]; state.notepadId = cur.id; }
+    $('notepad-items').replaceChildren(...list.map((n) => h('li', {},
+      h('button', {
+        type: 'button',
+        class: 'notepad-item' + (cur && n.id === cur.id ? ' active' : ''),
+        title: n.title,
+        'aria-current': cur && n.id === cur.id ? 'true' : null,
+        onclick: () => selectNotepad(n.id),
+      }, n.title))));
+    $('notepad-empty').hidden = !!cur;
+    $('notepad-head').hidden = !cur;
+    $('notepad-editor').hidden = !cur;
+    if (!cur) {
+      if (state.notepadEditor) dropNotepadEditor();
+      $('notepad-status').textContent = '';
+      return;
+    }
+    // One editor at a time, built when the selection changes and kept mounted otherwise,
+    // so re-renders never move the caret.
+    if (!state.notepadEditor || state.notepadEditorId !== cur.id) {
+      const id = cur.id;
+      const pending = state.notepadPending?.id === id ? state.notepadPending.html : null;
       state.notepadEditor = RichText.editor({
-        html: state.notepad.html,
+        html: pending ?? cur.html,
         placeholder: 'Paste or write anything…',
-        onChange: queueNotepadSave,
+        onChange: (html) => queueNotepadSave(id, html),
         askLink: (cur) => promptDialog(cur ? 'Edit link' : 'Add link', 'Web address (leave empty to remove the link)', cur || '', 'Apply'),
       });
+      state.notepadEditorId = id;
       $('notepad-editor').replaceChildren(state.notepadEditor.el);
     }
+    const title = $('notepad-title');
+    if (document.activeElement !== title) title.value = cur.title;
     renderNotepadStatus();
   }
 
   function renderNotepadStatus() {
     const el = $('notepad-status');
+    const cur = currentNotepad();
     const failed = !!state.notepadError && !notepadSaving;
     el.classList.toggle('failed', failed);
     el.title = '';
-    if (failed) el.textContent = `Not saved: ${state.notepadError}`;
+    if (!cur) el.textContent = '';
+    else if (failed) el.textContent = `Not saved: ${state.notepadError}`;
     else if (notepadBusy()) el.textContent = 'Saving…';
-    else if (state.notepad.updatedAt) { el.textContent = `Saved · ${relTime(state.notepad.updatedAt)}`; el.title = new Date(state.notepad.updatedAt).toLocaleString(); }
+    else if (cur.updatedAt) { el.textContent = `Saved · ${relTime(cur.updatedAt)}`; el.title = new Date(cur.updatedAt).toLocaleString(); }
     else el.textContent = 'Saved automatically as you type';
   }
 
-  function queueNotepadSave(html) {
-    state.notepadPending = html;
+  function queueNotepadSave(id, html) {
+    state.notepadPending = { id, html };
     state.notepadError = null;
     clearTimeout(notepadTimer);
     notepadTimer = setTimeout(() => { notepadTimer = null; saveNotepad(); }, NOTEPAD_DELAY);
@@ -732,22 +772,24 @@
 
   async function saveNotepad() {
     while (notepadSaving) await notepadSaving; // a newer change waits for the save in flight
-    if (state.notepadPending == null) return;
-    if (notepadTooLong()) {
+    const pending = state.notepadPending;
+    if (pending == null) return;
+    if (pending.id === state.notepadEditorId && notepadTooLong()) {
       // Keep the change pending (and the tab-close guard on) so the user can shorten it.
       state.notepadError = `Too long to save: the notepad is limited to ${NOTEPAD_MAX.toLocaleString('en-US')} characters of formatted text. Remove some text.`;
       toast(state.notepadError, true);
       renderNotepadStatus();
       return;
     }
-    const html = state.notepadPending;
     const session = notepadSession;
     notepadSaving = (async () => {
       try {
-        const saved = await api('PUT', '/api/notepad', { html: RichText.sanitize(html) });
+        const saved = await api('PATCH', `/api/notepads/${pending.id}`, { html: RichText.sanitize(pending.html) });
         if (session !== notepadSession) return;
-        state.notepad = saved;
-        if (state.notepadPending === html) state.notepadPending = null;
+        // Always the notepad it was typed in; one deleted meanwhile is not brought back.
+        const item = notepads().find((n) => n.id === pending.id);
+        if (item) { item.html = saved.html; item.updatedAt = saved.updatedAt; }
+        if (state.notepadPending === pending) { state.notepadPending = null; state.notepadError = null; }
       } catch (err) {
         if (session !== notepadSession) return;
         state.notepadError = err.message;
@@ -757,14 +799,105 @@
     renderNotepadStatus();
     try { await notepadSaving; } finally {
       notepadSaving = null;
-      if (session === notepadSession && state.notepad) renderNotepadStatus();
+      if (session === notepadSession && state.data) renderNotepadStatus();
     }
   }
 
-  /** Saves a change still waiting for its timer (before leaving the notepad or locking). */
+  /** Saves a change still waiting for its timer (before switching notepads, leaving the page or locking). */
   async function flushNotepad() {
     if (notepadTimer) { clearTimeout(notepadTimer); notepadTimer = null; }
     if (notepadBusy()) await saveNotepad();
+  }
+
+  /** Shows the editor of the selected notepad (or the empty state's button) and puts the caret there. */
+  const focusNotepad = () => setTimeout(() => (state.notepadEditor || $('notepad-empty-new')).focus(), 20);
+
+  async function selectNotepad(id) {
+    if (id === state.notepadId && state.notepadEditorId === id) return;
+    await flushNotepad();
+    // A change that could not be saved stays on screen rather than being left behind.
+    if (state.notepadPending) return;
+    if (!notepads().some((n) => n.id === id)) return;
+    state.notepadId = id;
+    dropNotepadEditor();
+    renderNotepad();
+    focusNotepad();
+  }
+
+  async function newNotepad() {
+    await flushNotepad();
+    if (state.notepadPending) return;
+    const session = notepadSession;
+    try {
+      const n = await api('POST', '/api/notepads', {});
+      if (session !== notepadSession) return;
+      state.data.notepads.push(n);
+      state.notepadId = n.id;
+      dropNotepadEditor();
+      renderNotepad();
+      focusNotepad();
+    } catch (err) { if (err.status !== 401) toast(err.message, true); }
+  }
+
+  /** Saves an edited title (on change: Enter or leaving the field). An empty title brings the previous one back. */
+  async function saveNotepadTitle() {
+    const input = $('notepad-title');
+    const n = currentNotepad();
+    if (!n) return;
+    const title = input.value.trim().slice(0, 200);
+    if (!title || title === n.title) { input.value = n.title; return; }
+    const session = notepadSession;
+    try {
+      const saved = await api('PATCH', `/api/notepads/${n.id}`, { title });
+      if (session !== notepadSession) return;
+      n.title = saved.title; n.updatedAt = saved.updatedAt;
+    } catch (err) {
+      if (session !== notepadSession) return;
+      if (err.status !== 401) toast(err.message, true);
+    }
+    if (state.view === 'notepad') renderNotepad();
+  }
+
+  function onNotepadTitleKey(e) {
+    if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      const n = currentNotepad();
+      if (n) e.target.value = n.title;
+      e.target.blur();
+    }
+  }
+
+  async function deleteNotepad() {
+    const n = currentNotepad();
+    if (!n) return;
+    if (!(await confirmDialog('Delete notepad?', `"${n.title}" will be deleted permanently. This can't be undone.`, 'Delete'))) return;
+    const session = notepadSession;
+    // Its unsaved change goes with it: no save is started now, and one in flight finishes first,
+    // so it can't arrive after the delete.
+    const mine = () => state.notepadPending?.id === n.id;
+    if (mine()) { clearTimeout(notepadTimer); notepadTimer = null; }
+    while (notepadSaving) await notepadSaving;
+    try {
+      await api('DELETE', `/api/notepads/${n.id}`);
+      if (session !== notepadSession) return;
+      if (mine()) { clearTimeout(notepadTimer); notepadTimer = null; state.notepadPending = null; state.notepadError = null; }
+      const list = notepads();
+      const i = list.findIndex((x) => x.id === n.id);
+      if (i !== -1) list.splice(i, 1);
+      if (state.notepadId === n.id) {
+        state.notepadId = (list[i] || list[i - 1])?.id || null;
+        dropNotepadEditor();
+      }
+      renderNotepad();
+      focusNotepad();
+      toast('Notepad deleted');
+    } catch (err) {
+      if (session !== notepadSession) return;
+      if (err.status !== 401) toast(err.message, true);
+      // Not deleted: its unsaved change is saved after all.
+      if (mine() && !notepadTimer) queueNotepadSave(n.id, state.notepadPending.html);
+    }
   }
 
   // ---------- Sorting ----------
@@ -1556,6 +1689,13 @@
   $('home-new-project').addEventListener('click', newProject);
   $('nav-home').addEventListener('click', goHome);
   $('nav-notepad').addEventListener('click', openNotepad);
+  setIcon($('new-notepad'), 'plus');
+  setIcon($('delete-notepad'), 'trash');
+  $('new-notepad').addEventListener('click', newNotepad);
+  $('notepad-empty-new').addEventListener('click', newNotepad);
+  $('delete-notepad').addEventListener('click', deleteNotepad);
+  $('notepad-title').addEventListener('change', saveNotepadTitle);
+  $('notepad-title').addEventListener('keydown', onNotepadTitleKey);
   document.querySelector('.brand').addEventListener('click', goHome);
   $('fav-project').addEventListener('click', () => { const p = project(); if (p) toggleFavorite(p); });
   $('sort-entries').addEventListener('click', onSortClick);
