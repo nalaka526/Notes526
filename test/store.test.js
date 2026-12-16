@@ -159,6 +159,37 @@ test('values keep a hidden flag only when set', () => {
   assert.strictEqual(c.entries[0].values[0].hidden, true);
 });
 
+test('break values are kept as { id, type } only, in order, with a generated id when missing', () => {
+  const out = s.sanitizeValues([
+    { type: 'kv', key: 'a', value: '1' },
+    { type: 'break', text: 'nope', html: '<p>x</p>', key: 'k', hidden: true, extra: 1 },
+    { id: 'given', type: 'break' },
+    { type: 'text', text: 'after' },
+  ]);
+  assert.deepStrictEqual(out.map((v) => v.type), ['kv', 'break', 'break', 'text']);
+  assert.deepStrictEqual(Object.keys(out[1]).sort(), ['id', 'type']);
+  assert.ok(typeof out[1].id === 'string' && out[1].id.length > 0, 'missing id is generated');
+  assert.deepStrictEqual(out[2], { id: 'given', type: 'break' });
+});
+
+test('break values survive history, restore and duplication', () => {
+  const data = { projects: [] };
+  const p = s.addProject(data, 'P');
+  const v1 = [{ type: 'kv', key: 'a', value: '1' }, { type: 'break' }, { type: 'kv', key: 'b', value: '2' }];
+  const e = s.addEntry(data, p.id, { header: 'H', values: v1 });
+  const breakId = e.values[1].id;
+  s.updateEntry(data, p.id, e.id, { values: [{ type: 'text', text: 'v2' }] });
+  assert.deepStrictEqual(e.history[0].values.map((v) => v.type), ['kv', 'break', 'kv']);
+  s.restoreVersion(data, p.id, e.id, e.history[0].id);
+  assert.deepStrictEqual(e.values.map((v) => v.type), ['kv', 'break', 'kv']);
+  assert.deepStrictEqual(e.values[1], { id: breakId, type: 'break' });
+  const copy = s.duplicateProject(data, p.id);
+  const cv = copy.entries[0].values;
+  assert.deepStrictEqual(cv.map((v) => v.type), ['kv', 'break', 'kv']);
+  assert.notStrictEqual(cv[1].id, breakId, 'duplicated break gets a new id');
+  assert.deepStrictEqual(Object.keys(cv[1]).sort(), ['id', 'type']);
+});
+
 test('getNotepad: a vault that never had a notepad reads as empty', () => {
   assert.deepStrictEqual(s.getNotepad({ projects: [] }), { html: '', updatedAt: null });
   assert.deepStrictEqual(s.getNotepad({ projects: [], notepad: {} }), { html: '', updatedAt: null });

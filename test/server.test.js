@@ -386,7 +386,7 @@ test('notepad: a schema-3 vault without a notepad opens without a migration back
     project = (await a.call('POST', '/api/projects', { name: 'Old' })).body;
     await a.call('POST', `/api/projects/${project.id}/entries`, { header: 'E', values: [{ type: 'text', text: 'keep me' }] });
     const data = (await a.call('GET', '/api/data')).body;
-    assert.strictEqual(data.schemaVersion, 3);
+    assert.strictEqual(data.schemaVersion, 4);
     assert.ok(!('notepad' in data), 'the previous version had no notepad field');
   } finally { a.srv.close(); }
 
@@ -396,7 +396,7 @@ test('notepad: a schema-3 vault without a notepad opens without a migration back
     assert.deepStrictEqual((await b.call('GET', '/api/notepad')).body, { html: '', updatedAt: null });
     const data = (await b.call('GET', '/api/data')).body;
     assert.ok(!('notepad' in data), 'reading does not add the field');
-    assert.strictEqual(data.schemaVersion, 3);
+    assert.strictEqual(data.schemaVersion, 4);
     assert.strictEqual(data.projects[0].id, project.id);
     assert.strictEqual(data.projects[0].entries[0].values[0].text, 'keep me');
     assert.deepStrictEqual(fs.readdirSync(d).filter((f) => f.startsWith('vault-schema')), []);

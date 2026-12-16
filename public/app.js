@@ -453,6 +453,7 @@
   function valueText(v) {
     if (v.type === 'kv') return `${v.key}\n${v.value}`;
     if (v.type === 'note') return RichText.toText(v.html);
+    if (v.type === 'break') return '';
     return v.text || '';
   }
 
@@ -951,6 +952,9 @@
         flushKv();
         const [val, reveal] = conceal(h('div', { class: 'rt-content' }, RichText.render(v.html, q)), v);
         body.push(h('div', { class: 'note-val' + (v.hidden ? ' is-hidden' : '') }, val, tools(reveal, copyBtn(RichText.toText(v.html), 'Copy note'))));
+      } else if (v.type === 'break') {
+        flushKv(); // a break ends the key/value table, so pairs before and after it are separate tables
+        body.push(h('hr', { class: 'break-val' }));
       } else {
         flushKv();
         const [val, reveal] = conceal(h('div', {}, v.hidden ? null : shown(v.text)), v, fillFor(v.text));
@@ -1076,6 +1080,8 @@
             askLink: (cur) => promptDialog(cur ? 'Edit link' : 'Add link', 'Web address (leave empty to remove the link)', cur || '', 'Apply'),
           });
           fields = h('div', { class: 'ed-fields' }, ed.el);
+        } else if (v.type === 'break') {
+          fields = h('div', { class: 'ed-fields break' }, h('hr', { class: 'break-val' }));
         } else {
           const ta = h('textarea', { placeholder: 'Write something…', oninput: (ev) => { v.text = ev.target.value; autoGrow(ev.target); markDirty(); } });
           ta.value = v.text;
@@ -1089,13 +1095,16 @@
           markDirty(); drawValues();
         };
         const hideLabel = v.hidden ? 'Hidden: shown blurred until revealed. Click to show normally' : 'Hide this value (show it blurred until revealed)';
+        const isBreak = v.type === 'break';
+        const badge = { kv: ['', 'Key'], text: [' text', 'Text'], note: [' note', 'Note'], break: [' break', 'Break'] }[v.type] || ['', 'Text'];
         return h('div', { class: 'ed-row' + (v.hidden ? ' is-hidden' : '') },
           h('span', { class: 'ed-type' },
-            h('span', { class: 'badge' + (v.type === 'text' ? ' text' : v.type === 'note' ? ' note' : '') }, v.type === 'kv' ? 'Key' : v.type === 'note' ? 'Note' : 'Text'),
+            h('span', { class: 'badge' + badge[0] }, badge[1]),
             v.hidden ? h('span', { class: 'badge hidden-badge' }, 'Hidden') : null),
           fields,
           h('div', { class: 'ed-tools' },
-            h('button', {
+            // A break has no content, so there is nothing to hide.
+            isBreak ? null : h('button', {
               type: 'button', class: 'icon-btn hide-toggle' + (v.hidden ? ' on' : ''), title: hideLabel, 'aria-label': hideLabel,
               'aria-pressed': v.hidden ? 'true' : 'false',
               onclick: () => { if (v.hidden) delete v.hidden; else v.hidden = true; markDirty(); drawValues(); },
@@ -1109,7 +1118,7 @@
     drawValues();
 
     const add = (type) => {
-      d.values.push(type === 'kv' ? { id: uid(), type, key: '', value: '' } : type === 'note' ? { id: uid(), type, html: '' } : { id: uid(), type, text: '' });
+      d.values.push(type === 'kv' ? { id: uid(), type, key: '', value: '' } : type === 'note' ? { id: uid(), type, html: '' } : type === 'break' ? { id: uid(), type } : { id: uid(), type, text: '' });
       markDirty(); drawValues(d.values.length - 1);
     };
 
@@ -1125,7 +1134,8 @@
       h('div', { class: 'ed-add' },
         h('button', { type: 'button', class: 'btn btn-sm', onclick: () => add('kv') }, icon('plus'), 'Key / value'),
         h('button', { type: 'button', class: 'btn btn-sm', onclick: () => add('text') }, icon('plus'), 'Text'),
-        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => add('note') }, icon('plus'), 'Note')),
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => add('note') }, icon('plus'), 'Note'),
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => add('break') }, icon('plus'), 'Break')),
       h('div', { class: 'ed-foot' },
         h('span', { class: 'hint' }, h('kbd', {}, 'Ctrl'), ' + ', h('kbd', {}, 'Enter'), ' to save · ', h('kbd', {}, 'Esc'), ' to cancel'),
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => guardDirty().then((ok) => ok && cancelEdit()) }, 'Cancel'),
@@ -1135,10 +1145,10 @@
 
   async function saveEntry(p, entry, btn) {
     const d = state.draft;
-    // Drop completely empty rows.
+    // Drop completely empty rows. A break has no text but is never empty.
     const values = d.values
       .map((v) => (v.type === 'note' ? { ...v, html: RichText.sanitize(v.html) } : v))
-      .filter((v) => (v.type === 'kv' ? v.key.trim() || v.value.trim() : valueText(v).trim()));
+      .filter((v) => v.type === 'break' || (v.type === 'kv' ? v.key.trim() || v.value.trim() : valueText(v).trim()));
     btn.disabled = true;
     try {
       if (entry) {
