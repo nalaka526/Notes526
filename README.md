@@ -114,12 +114,13 @@ The version in `package.json` on GitHub's `main` branch is the one source of tru
 
 1. bumps `version` in `package.json` on `main` and runs the tests
 2. builds `Notes526-<version>.zip` with `scripts/release.js`
-3. commits `package.json`, tags `v<version>` and pushes both together
-4. publishes a GitHub release with the zip attached and its SHA-256 and update command in the release notes
+3. commits `package.json` and runs the `ci` checks on that commit from a temporary `release/v<version>` branch, because `main` only accepts commits that passed them
+4. pushes the commit to `main` together with the `v<version>` tag, and deletes the temporary branch
+5. publishes a GitHub release with the zip attached and its SHA-256 and update command in the release notes
 
 Then update each copy as described above: paste the zip's link from the release (or a downloaded copy) into **`Update Notes526.cmd`**, or run `launcher\update.ps1 -Source <link or zip> -Sha256 <hash>`. You never type the version by hand, and the next release always continues from the last one on GitHub.
 
-If `main` has a branch protection rule that blocks pushes, allow **GitHub Actions** to bypass it, or the workflow's commit is refused and nothing is released.
+If any step fails, nothing is pushed to `main` or tagged and no release is published, so you can simply run it again. If `main`'s branch protection ever requires a pull request (not just the `checks` status), the push in step 4 is refused.
 
 **Building a zip locally** (for testing, or without GitHub): double-click **`Make Release.cmd`**, or run it from a terminal:
 
