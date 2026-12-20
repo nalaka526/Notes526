@@ -106,21 +106,36 @@ The release that added recovery codes also changed the file's locking format. Ve
 
 You can see the installed version and data format at the bottom of **Settings**.
 
-### Making a release zip
+### Versions and releases
 
-Double-click **`Make Release.cmd`**, or run it from a terminal:
+The version in `package.json` on GitHub's `main` branch is the one source of truth. Each release commits it, tags it as `vX.Y.Z` and builds the zip from it, so GitHub, the release zip and every installed copy show the same version. The installed version is in `package.json` in the app folder, and at the bottom of **Settings**.
+
+**Making a release (normal way):** on GitHub, open **Actions › Release › Run workflow**, leave **patch** (or type `minor`, `major` or an exact newer version like `1.4.0`) and run it. The workflow:
+
+1. bumps `version` in `package.json` on `main` and runs the tests
+2. builds `Notes526-<version>.zip` with `scripts/release.js`
+3. commits `package.json`, tags `v<version>` and pushes both together
+4. publishes a GitHub release with the zip attached and its SHA-256 and update command in the release notes
+
+Then update each copy as described above: paste the zip's link from the release (or a downloaded copy) into **`Update Notes526.cmd`**, or run `launcher\update.ps1 -Source <link or zip> -Sha256 <hash>`. You never type the version by hand, and the next release always continues from the last one on GitHub.
+
+If `main` has a branch protection rule that blocks pushes, allow **GitHub Actions** to bypass it, or the workflow's commit is refused and nothing is released.
+
+**Building a zip locally** (for testing, or without GitHub): double-click **`Make Release.cmd`**, or run it from a terminal:
 
 ```powershell
+npm run release               # build the version in package.json as it is
 npm run release -- patch      # 1.0.0 -> 1.0.1, then build (also: minor, major, or e.g. 1.1.0)
-npm run release               # rebuild the current version
 npm run release -- --dry-run  # list what would go in the zip
 ```
 
-It updates the version in `package.json`, writes `releases\Notes526-<version>.zip`, and prints the zip's SHA-256 along with the exact update command to run on the other copy. Only app files go in the zip. `data\`, `.previous\`, `releases\` and `.claude\` are never included.
+It writes `releases\Notes526-<version>.zip` and prints `Created <path>` (or `Replaced <path>`) and `SHA-256 <hash>`, along with the exact update command to run on the other copy. Only app files go in the zip. `data\`, `.previous\`, `releases\`, `.git\` and `.claude\` are never included.
+
+A bump made locally only changes `package.json` in that folder. In a git checkout, commit and push it. In a downloaded source zip it can't reach GitHub, so the script warns you. A copy built that way runs ahead of GitHub, and the next GitHub release may not be newer than it. Prefer the Release workflow.
 
 If you change how data is stored, also bump `CURRENT_SCHEMA` in `lib/migrate.js` and add an upgrade step for the previous format.
 
-**Publishing on GitHub:** commit and push your changes, then create a GitHub release with a tag like `v1.0.1`. Attach the zip from `releases\` and paste its SHA-256 into the release notes, so people can verify it with `-Sha256`. `data\`, `releases\`, `.previous\` and `.claude\` are in `.gitignore`, so your notes are never committed.
+`data\`, `releases\`, `.previous\` and `.claude\` are in `.gitignore`, so your notes are never committed.
 
 ## Shortcuts
 

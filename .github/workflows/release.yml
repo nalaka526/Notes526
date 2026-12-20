@@ -1,0 +1,91 @@
+# Makes a Notes526 release so that GitHub, the release zip and installed copies share one version.
+# Run it from Actions > Release > Run workflow. It:
+#   1. bumps "version" in package.json on main (patch by default) with scripts/release.js
+#   2. builds releases/Notes526-<version>.zip with that same script and runs the tests
+#   3. commits package.json, tags v<version> and pushes both together
+#   4. publishes a GitHub release with the zip and its SHA-256
+# Install it on a PC with Update Notes526.cmd (paste the zip's link or a downloaded copy).
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "patch, minor, major, or an exact newer version like 1.4.0"
+        required: true
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"   # npm test uses a file pattern that needs Node 21+
+
+      - name: Bump version and build the zip
+        id: build
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const { buildRelease } = require("./scripts/release");
+            const r = buildRelease({ root: process.cwd(), bump: process.env.BUMP });
+            if (r.version === r.from) throw new Error("The version did not change.");
+            console.log(`Version ${r.from} -> ${r.version}`);
+            console.log(`Created ${r.file}`);
+            console.log(`SHA-256 ${r.sha256}`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT,
+              `version=${r.version}\nfile=${r.file}\nsha256=${r.sha256}\n`);
+          '
+
+      - name: Check the tag is new
+        run: |
+          if git rev-parse -q --verify "refs/tags/v${{ steps.build.outputs.version }}" >/dev/null; then
+            echo "Tag v${{ steps.build.outputs.version }} already exists."; exit 1
+          fi
+
+      - run: npm test
+
+      - name: Commit, tag and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add package.json
+          git commit -m "Release ${{ steps.build.outputs.version }}"
+          git tag -a "v${{ steps.build.outputs.version }}" -m "Notes526 ${{ steps.build.outputs.version }}"
+          git push --atomic origin HEAD:main "refs/tags/v${{ steps.build.outputs.version }}"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+          FILE: ${{ steps.build.outputs.file }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+        run: |
+          URL="https://github.com/${{ github.repository }}/releases/download/v$VERSION/Notes526-$VERSION.zip"
+          cat > notes.md <<EOF
+          **SHA-256** of \`Notes526-$VERSION.zip\`: \`$SHA256\`
+
+          **Updating an existing copy:** double-click \`Update Notes526.cmd\` in that copy and paste this link:
+          $URL
+
+          or run:
+          \`\`\`
+          powershell -ExecutionPolicy Bypass -File launcher\update.ps1 -Source "$URL" -Sha256 $SHA256
+          \`\`\`
+          Your notes in \`data\\\` are never touched.
+          EOF
+          gh release create "v$VERSION" "$FILE" --title "Notes526 $VERSION" --notes-file notes.md --generate-notes --verify-tag
