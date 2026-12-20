@@ -11,6 +11,11 @@
  *
  * Output: releases\Notes526-<version>.zip, plus its SHA-256 for the updater's -Sha256 check.
  * Your notes (data\) and local folders are never included.
+ *
+ * The version on GitHub (package.json on main) is the one source of truth. Normal releases are
+ * made on GitHub by the "Release" workflow (Actions > Release > Run workflow), which bumps and
+ * commits package.json, tags vX.Y.Z and publishes this same zip. A bump made here, in a folder
+ * that isn't a git checkout (e.g. a downloaded source zip), never reaches GitHub; the script warns.
  */
 const fs = require('fs');
 const path = require('path');
@@ -60,6 +65,17 @@ function collectFiles(root) {
   return files;
 }
 
+/** True if root is (inside) a git checkout, i.e. a version bump here can be committed. */
+function isGitCheckout(root) {
+  let dir = path.resolve(root);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.git'))) return true;
+    const up = path.dirname(dir);
+    if (up === dir) return false;
+    dir = up;
+  }
+}
+
 /** Bumps the version (if asked) and writes the zip. Returns details for printing. */
 function buildRelease({ root = path.join(__dirname, '..'), bump = null, outDir = null, dryRun = false } = {}) {
   const pkgFile = path.join(root, 'package.json');
@@ -77,7 +93,7 @@ function buildRelease({ root = path.join(__dirname, '..'), bump = null, outDir =
 
   const files = collectFiles(root);
   const out = path.join(outDir || path.join(root, 'releases'), `Notes526-${version}.zip`);
-  const result = { from, version, file: out, files, count: files.length };
+  const result = { from, version, file: out, files, count: files.length, gitCheckout: isGitCheckout(root) };
   if (dryRun) return result;
 
   const zip = createZip(files.map((f) => ({ name: f.name, data: fs.readFileSync(f.abs), mtime: f.mtime })));
@@ -93,7 +109,7 @@ function buildRelease({ root = path.join(__dirname, '..'), bump = null, outDir =
 
 const kb = (n) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`);
 
-function main(argv) {
+function main(argv, { root } = {}) {
   const dryRun = argv.includes('--dry-run');
   const args = argv.filter((a) => !a.startsWith('--'));
   if (argv.includes('--help') || argv.includes('-h')) {
@@ -101,7 +117,7 @@ function main(argv) {
     return 0;
   }
   try {
-    const r = buildRelease({ bump: args[0] || null, dryRun });
+    const r = buildRelease({ root, bump: args[0] || null, dryRun });
     console.log('');
     if (dryRun) {
       console.log(`  Dry run: Notes526-${r.version}.zip would contain ${r.count} files:`);
@@ -121,6 +137,11 @@ function main(argv) {
     console.log(`    powershell -ExecutionPolicy Bypass -File launcher\\update.ps1 -Source "${r.file}" -Sha256 ${r.sha256}`);
     if (r.version === r.from) console.log('\n  Note: copies already on this version will refuse it. Use "patch" to bump the version.');
     if (r.version !== r.from) console.log('\n  This copy now shows a restart banner because package.json changed. Click Restart now.');
+    if (r.version !== r.from && !r.gitCheckout) {
+      console.log(`\n  Warning: this folder isn't a git checkout, so version ${r.version} exists only here, not on GitHub.`);
+      console.log('  To keep GitHub, the release zip and your installed copy on the same version, make releases with');
+      console.log('  the GitHub "Release" workflow instead (Actions > Release > Run workflow).');
+    }
     console.log('');
     return 0;
   } catch (e) {
@@ -131,4 +152,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { buildRelease, nextVersion, collectFiles, RELEASE_ITEMS };
+module.exports = { buildRelease, nextVersion, collectFiles, isGitCheckout, main, RELEASE_ITEMS };
