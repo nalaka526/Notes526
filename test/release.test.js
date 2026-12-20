@@ -155,6 +155,13 @@ test('the GitHub Release workflow bumps, builds, tags and publishes with release
   assert.match(wf, /git push --atomic origin HEAD:main "refs\/tags\/v/, 'pushes the commit and tag together');
   assert.match(wf, /gh release create "v\$VERSION" "\$FILE"/, 'attaches the zip it built');
   assert.match(wf, /npm test/);
+  // main requires the "checks" status, so the real ci workflow must pass on the release commit first.
+  assert.match(wf, /actions\/workflows\/ci\.yml\/dispatches/);
+  assert.match(wf, /check-runs\?check_name=checks/);
+  assert.ok(wf.indexOf('check_name=checks') < wf.indexOf('HEAD:main'), 'checks pass before the push to main');
+  const ci = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /workflow_dispatch:/, 'the Release workflow can run ci on its commit');
+  assert.match(ci, /^\s{2}checks:/m, 'the job is still named "checks", the required status');
 });
 
 test('package.json carries a plain x.y.z version for the updater to compare', () => {
