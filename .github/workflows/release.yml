@@ -2,8 +2,9 @@
 # Run it from Actions > Release > Run workflow. It:
 #   1. bumps "version" in package.json on main (patch by default) with scripts/release.js
 #   2. builds releases/Notes526-<version>.zip with that same script and runs the tests
-#   3. commits package.json, reports the tests it ran as the "checks" commit status on that
-#      commit (main requires "checks"), then pushes the commit to main together with the v<version> tag
+#   3. commits package.json, pushes it to a temporary release/v<version> branch so GitHub has the
+#      commit, reports the tests it ran as the "checks" commit status on it (main requires "checks"),
+#      then pushes the commit to main together with the v<version> tag and deletes the branch
 #   4. publishes a GitHub release with the zip and its SHA-256
 # Install it on a PC with Update Notes526.cmd (paste the zip's link or a downloaded copy).
 name: Release
@@ -70,16 +71,21 @@ jobs:
           git commit -m "Release ${{ steps.build.outputs.version }}"
           git tag -a "v${{ steps.build.outputs.version }}" -m "Notes526 ${{ steps.build.outputs.version }}"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "branch=release/v${{ steps.build.outputs.version }}" >> "$GITHUB_OUTPUT"
 
       # main's protection requires the "checks" status on every commit pushed to it. Checks from a
       # workflow_dispatch run (or from a push made with GITHUB_TOKEN, which starts no workflow) never
       # satisfy a required check, so report the npm test run above as a commit status instead.
       # The release commit only adds the bumped package.json, which is the tree npm test just ran on.
+      # A status can only be set on a commit GitHub already has, so push it to a temporary branch first
+      # (a push with GITHUB_TOKEN starts no workflows).
       - name: Report the checks status on the release commit
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.commit.outputs.sha }}
+          BRANCH: ${{ steps.commit.outputs.branch }}
         run: |
+          git push --force origin "HEAD:refs/heads/$BRANCH"   # replaces a branch left by an earlier failed run
           gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
             -f state=success -f context=checks \
             -f description="npm test passed in the Release workflow" \
@@ -87,6 +93,10 @@ jobs:
 
       - name: Push the commit to main with the tag
         run: git push --atomic origin HEAD:main "refs/tags/v${{ steps.build.outputs.version }}"
+
+      - name: Delete the temporary release branch
+        if: always() && steps.commit.outputs.branch != ''
+        run: git push origin --delete "${{ steps.commit.outputs.branch }}" || true
 
       - name: Publish the GitHub release
         env:

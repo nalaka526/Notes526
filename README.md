@@ -114,8 +114,8 @@ The version in `package.json` on GitHub's `main` branch is the one source of tru
 
 1. bumps `version` in `package.json` on `main` and runs the tests
 2. builds `Notes526-<version>.zip` with `scripts/release.js`
-3. commits `package.json` and marks that commit with a passing `checks` status from the tests it just ran, because `main` only accepts commits that passed `checks`
-4. pushes the commit to `main` together with the `v<version>` tag
+3. commits `package.json`, pushes it to a temporary `release/v<version>` branch and marks it with a passing `checks` status from the tests it just ran, because `main` only accepts commits that passed `checks`
+4. pushes the commit to `main` together with the `v<version>` tag, and deletes the temporary branch
 5. publishes a GitHub release with the zip attached and its SHA-256 and update command in the release notes
 
 Then update each copy as described above: paste the zip's link from the release (or a downloaded copy) into **`Update Notes526.cmd`**, or run `launcher\update.ps1 -Source <link or zip> -Sha256 <hash>`. You never type the version by hand, and the next release always continues from the last one on GitHub.
