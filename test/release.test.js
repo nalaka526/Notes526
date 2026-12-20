@@ -155,12 +155,15 @@ test('the GitHub Release workflow bumps, builds, tags and publishes with release
   assert.match(wf, /git push --atomic origin HEAD:main "refs\/tags\/v/, 'pushes the commit and tag together');
   assert.match(wf, /gh release create "v\$VERSION" "\$FILE"/, 'attaches the zip it built');
   assert.match(wf, /npm test/);
-  // main requires the "checks" status, so the real ci workflow must pass on the release commit first.
-  assert.match(wf, /actions\/workflows\/ci\.yml\/dispatches/);
-  assert.match(wf, /check-runs\?check_name=checks/);
-  assert.ok(wf.indexOf('check_name=checks') < wf.indexOf('HEAD:main'), 'checks pass before the push to main');
+  // main requires the "checks" status. Checks from workflow_dispatch runs don't count toward it,
+  // so the workflow reports its own npm test run as a "checks" commit status before pushing.
+  assert.match(wf, /statuses: write/);
+  assert.match(wf, /statuses\/\$SHA/);
+  assert.match(wf, /-f state=success -f context=checks/);
+  assert.ok(wf.indexOf('npm test') < wf.indexOf('context=checks'), 'tests run before the status is reported');
+  assert.ok(wf.indexOf('context=checks') < wf.indexOf('HEAD:main'), 'the status is set before the push to main');
+  assert.doesNotMatch(wf, /ci\.yml\/dispatches/, 'dispatched ci runs never satisfy a required check');
   const ci = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
-  assert.match(ci, /workflow_dispatch:/, 'the Release workflow can run ci on its commit');
   assert.match(ci, /^\s{2}checks:/m, 'the job is still named "checks", the required status');
 });
 

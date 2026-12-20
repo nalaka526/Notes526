@@ -5,7 +5,7 @@ on:
   pull_request:
   push:
     branches: [main, master]
-  workflow_dispatch:   # the Release workflow runs these checks on its version commit before pushing it to main
+  workflow_dispatch:   # run the checks by hand from Actions
 
 jobs:
   checks:
