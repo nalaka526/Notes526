@@ -41,7 +41,8 @@ function cssRule(selector) {
 class El {
   constructor(id, tagName = 'DIV') {
     this.id = id; this.tagName = tagName; this.hidden = false; this.textContent = ''; this.title = ''; this.value = '';
-    this.className = ''; this.children = []; this.focused = 0; this.blurred = 0; this.listeners = {}; this.attrs = {};
+    this.className = ''; this.children = []; this.focused = 0; this.blurred = 0; this.selected = 0; this.readOnly = false;
+    this.listeners = {}; this.attrs = {};
     const cls = new Set();
     this.classList = {
       contains: (n) => cls.has(n),
@@ -51,8 +52,22 @@ class El {
     };
   }
   replaceChildren(...c) { this.children = c; }
-  focus() { this.focused++; }
-  blur() { this.blurred++; }
+  focus() { this.focused++; this.hasFocus = true; this.valueAtFocus = this.value; }
+  // Like a browser: leaving a focused field fires 'change' (if its value changed) and then 'blur'.
+  blur() {
+    this.blurred++;
+    const wasFocused = this.hasFocus;
+    this.hasFocus = false;
+    if (wasFocused && this.value !== this.valueAtFocus) this.dispatch('change');
+    if (wasFocused) this.dispatch('blur');
+  }
+  select() { this.selected++; }
+  dispatch(type, ev = {}) {
+    ev.type = type; ev.target = this;
+    ev.preventDefault ||= function () { this.defaultPrevented = true; };
+    for (const fn of this.listeners[type] || []) (this.results ||= []).push(fn(ev));
+    return ev;
+  }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   querySelector() { return { scrollTop: 5 }; }
   addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
@@ -144,8 +159,11 @@ function load({ view = 'home', notepads = [pad('a', 'Note 1')] } = {}) {
     extractBlock('async function enterApp() {'),
     extractBlock("document.addEventListener('keydown', (e) => {") + ');',
     APP.slice(APP.indexOf("window.addEventListener('beforeunload'"), APP.indexOf('\n', APP.indexOf("window.addEventListener('beforeunload'"))),
+    // The real wiring of the title field and its Edit/Save buttons.
+    ...APP.split('\n').filter((l) => /^ {2}(setIcon\(\$\('(edit|save)-notepad-title'\)|\$\('(notepad-title|edit-notepad-title|save-notepad-title)'\)\.addEventListener\()/.test(l)),
     'this.exported = { state, openNotepad, goHome, openProject, renderMain, resetNotepad, flushNotepad, lockNow, enterApp,',
-    '  selectNotepad, newNotepad, saveNotepadTitle, onNotepadTitleKey, deleteNotepad, notepadBusy: () => notepadBusy() };',
+    '  selectNotepad, newNotepad, saveNotepadTitle, onNotepadTitleKey, startNotepadTitleEdit, endNotepadTitleEdit, deleteNotepad,',
+    '  notepadBusy: () => notepadBusy() };',
     'resetNotepad();', // what enterApp() does before the app is shown
   ].join('\n'), context);
   return { ...context.exported, $, els, calls, toasts, editors, confirms, tick, env, fakeServer, log: context.log, document, window };
@@ -194,6 +212,16 @@ test('index.html: the Notepad view is a list of notepads on the left and the sel
   assert.ok(pane.indexOf('id="notepad-title"') < pane.indexOf('id="notepad-editor"'));
 });
 
+test('index.html: the title is read-only, with Edit title and (hidden) Save title buttons next to it in the header', () => {
+  const head = HTML.slice(HTML.indexOf('<header id="notepad-head"'), HTML.indexOf('</header>', HTML.indexOf('<header id="notepad-head"')));
+  assert.match(head, /<input id="notepad-title"[^>]*\sreadonly[\s/>]/);
+  assert.match(head, /<button id="edit-notepad-title" class="icon-btn" type="button" title="Edit title" aria-label="Edit title"><\/button>/);
+  assert.match(head, /<button id="save-notepad-title" class="icon-btn" type="button" title="Save title" aria-label="Save title" hidden><\/button>/);
+  const at = (id) => head.indexOf(`id="${id}"`);
+  assert.ok(at('notepad-title') < at('edit-notepad-title') && at('edit-notepad-title') < at('save-notepad-title'));
+  assert.ok(at('save-notepad-title') < at('notepad-status'), 'buttons sit right next to the title');
+});
+
 test('app.js wires the Notepad nav item, list and title controls with their icons', () => {
   assert.match(APP, /\$\('nav-notepad'\)\.addEventListener\('click', openNotepad\);/);
   assert.match(APP, /document\.querySelector\('#nav-notepad \.nav-ico'\)\.replaceChildren\(icon\('notepad'\)\);/);
@@ -205,6 +233,15 @@ test('app.js wires the Notepad nav item, list and title controls with their icon
   assert.match(APP, /\$\('delete-notepad'\)\.addEventListener\('click', deleteNotepad\);/);
   assert.match(APP, /\$\('notepad-title'\)\.addEventListener\('change', saveNotepadTitle\);/);
   assert.match(APP, /\$\('notepad-title'\)\.addEventListener\('keydown', onNotepadTitleKey\);/);
+  assert.match(APP, /\$\('notepad-title'\)\.addEventListener\('blur', endNotepadTitleEdit\);/);
+  assert.match(APP, /setIcon\(\$\('edit-notepad-title'\), 'edit'\);/);
+  assert.match(APP, /setIcon\(\$\('save-notepad-title'\), 'check'\);/);
+  assert.match(APP, /\$\('edit-notepad-title'\)\.addEventListener\('click', startNotepadTitleEdit\);/);
+  // Save keeps the focus on mousedown so its click is not lost to the blur that swaps the buttons.
+  assert.match(APP, /\$\('save-notepad-title'\)\.addEventListener\('mousedown', \(e\) => e\.preventDefault\(\)\);/);
+  assert.match(APP, /\$\('save-notepad-title'\)\.addEventListener\('click', \(\) => \$\('notepad-title'\)\.blur\(\)\);/);
+  // 'change' (save) is registered before 'blur' (end edit mode); browsers fire change first anyway.
+  assert.ok(APP.indexOf("$('notepad-title').addEventListener('change'") < APP.indexOf("$('notepad-title').addEventListener('blur'"));
 });
 
 test('CSS: the Notepad view fills the main area: list column + pane, no max-width; stacks on small screens', () => {
@@ -222,6 +259,15 @@ test('CSS: the Notepad view fills the main area: list column + pane, no max-widt
   assert.match(cssRule('.notepad-title'), /font-size: 30px; font-weight: 750;/);
   assert.match(CSS, /\.notepad-editor \.rt-area \{[^}]*min-height: 60vh;[^}]*max-height: none;/);
   assert.match(CSS, /\.notepad-status\.failed \{ color: var\(--danger\); \}/);
+});
+
+test('CSS: the read-only title has the default cursor and no hover/focus border; the editable one keeps its focus style', () => {
+  assert.match(CSS, /\.notepad-title\[readonly\] \{ cursor: default; \}/);
+  assert.match(CSS, /\.notepad-title:not\(\[readonly\]\):hover \{ border-color: var\(--border\); \}/);
+  assert.match(CSS, /\.notepad-title:not\(\[readonly\]\):focus \{ outline: none; border-color: var\(--border-strong\); background: var\(--bg-elev\); \}/);
+  // No unconditional hover/focus border left over.
+  assert.doesNotMatch(CSS, /\.notepad-title:(hover|focus) \{/);
+  assert.match(cssRule('.notepad-title'), /border: 1px solid transparent;/);
 });
 
 test('README describes multiple notepads', () => {
@@ -522,6 +568,173 @@ test('re-rendering never overwrites the title field while it has focus', async (
   t.document.activeElement = null;
   t.renderMain();
   assert.strictEqual(input.value, 'Note 1');
+});
+
+// ---------- Title edit mode (issue #21) ----------
+const READ_ONLY = { readOnly: true, edit: true, save: false };
+const EDITING = { readOnly: false, edit: false, save: true };
+const titleMode = (t) => ({ readOnly: t.$('notepad-title').readOnly, edit: !t.$('edit-notepad-title').hidden, save: !t.$('save-notepad-title').hidden });
+// A browser ignores typing in a read-only field.
+const typeTitle = (t, v) => { const input = t.$('notepad-title'); if (!input.readOnly) input.value = v; };
+const clickEdit = (t) => t.$('edit-notepad-title').dispatch('click');
+const clickSave = (t) => {
+  const down = t.$('save-notepad-title').dispatch('mousedown');
+  assert.strictEqual(down.defaultPrevented, true, 'mousedown on Save keeps the focus in the field');
+  t.$('save-notepad-title').dispatch('click');
+};
+// Waits for the save started by the title's 'change' event.
+const settleTitle = async (t) => { await Promise.all(t.$('notepad-title').results || []); await flush(); };
+
+test('the title is read-only (typing changes nothing, no PATCH) after open, select, new and reset', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'before the Notepad is opened');
+  await t.openNotepad();
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'opened');
+  const input = t.$('notepad-title');
+  input.focus();
+  typeTitle(t, 'Typed');
+  input.blur();
+  await settleTitle(t);
+  assert.strictEqual(input.value, 'Note 1');
+  assert.deepStrictEqual(t.calls, [], 'no PATCH');
+  await t.selectNotepad('b');
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'selected');
+  await t.newNotepad();
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'created');
+  assert.strictEqual(t.$('notepad-title').focused, 1, 'a new notepad does not start editing its title');
+  t.state.data = { projects: [], notepads: [pad('z', 'Next session')] };
+  t.resetNotepad();
+  await t.openNotepad();
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'shown after unlocking');
+});
+
+test('the Edit title button sits in the header, so it is hidden with it in the empty state; Edit there does nothing', async () => {
+  const t = load({ notepads: [] });
+  await t.openNotepad();
+  assert.strictEqual(t.$('notepad-head').hidden, true);
+  t.startNotepadTitleEdit();
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+  assert.strictEqual(t.$('notepad-title').focused, 0);
+  await t.newNotepad();
+  assert.strictEqual(t.$('notepad-head').hidden, false);
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'Edit is shown once a notepad is selected');
+});
+
+test('clicking Edit title unlocks the field, focuses it, selects its text and shows Save instead of Edit', async () => {
+  const t = load();
+  await t.openNotepad();
+  clickEdit(t);
+  const input = t.$('notepad-title');
+  assert.deepStrictEqual(titleMode(t), EDITING);
+  assert.strictEqual(input.focused, 1);
+  assert.strictEqual(input.selected, 1);
+  typeTitle(t, 'Typed');
+  assert.strictEqual(input.value, 'Typed', 'typing now works');
+});
+
+test('Save title saves the trimmed title with a single PATCH, updates the list and locks the field again', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  clickEdit(t);
+  typeTitle(t, '  Groceries  ');
+  clickSave(t);
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+  await settleTitle(t);
+  assert.deepStrictEqual(plain(t.calls.map((c) => [c.method, c.url, c.body])), [['PATCH', '/api/notepads/a', { title: 'Groceries' }]]);
+  assert.deepStrictEqual(items(t).map((i) => i.title), ['Groceries', 'Note 2']);
+  assert.strictEqual(t.$('notepad-title').value, 'Groceries');
+  assert.deepStrictEqual(titleMode(t), READ_ONLY, 'Edit shows again');
+  assert.strictEqual(t.$('notepad-title').focused, 1, 'Save does not reopen editing');
+});
+
+test('Enter while editing saves like Save title', async () => {
+  const t = load();
+  await t.openNotepad();
+  clickEdit(t);
+  typeTitle(t, 'Renamed');
+  const ev = t.$('notepad-title').dispatch('keydown', { key: 'Enter' });
+  assert.strictEqual(ev.defaultPrevented, true);
+  await settleTitle(t);
+  assert.deepStrictEqual(plain(patches(t.calls).map((c) => c.body)), [{ title: 'Renamed' }]);
+  assert.strictEqual(item(t, 'a').title, 'Renamed');
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+});
+
+test('Esc while editing brings the previous title back, sends no PATCH and locks the field', async () => {
+  const t = load();
+  await t.openNotepad();
+  clickEdit(t);
+  typeTitle(t, 'Oops');
+  t.$('notepad-title').dispatch('keydown', { key: 'Escape' });
+  await settleTitle(t);
+  assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.deepStrictEqual(t.calls, []);
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+});
+
+test('clicking elsewhere (even another notepad) while editing saves the title to the notepad being edited', async () => {
+  const t = load({ notepads: [pad('a', 'Note 1'), pad('b', 'Note 2')] });
+  await t.openNotepad();
+  clickEdit(t);
+  typeTitle(t, 'Edited A');
+  t.$('notepad-title').blur(); // mousedown on the list item
+  items(t)[1].click();
+  await settleTitle(t);
+  assert.deepStrictEqual(plain(patches(t.calls).map((c) => [c.url, c.body])), [['/api/notepads/a', { title: 'Edited A' }]]);
+  assert.strictEqual(item(t, 'a').title, 'Edited A');
+  assert.strictEqual(item(t, 'b').title, 'Note 2');
+  assert.strictEqual(t.state.notepadId, 'b');
+  assert.strictEqual(t.$('notepad-title').value, 'Note 2');
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+});
+
+test('an empty, whitespace-only or unchanged title sends no PATCH, comes back and ends edit mode', async () => {
+  const t = load();
+  await t.openNotepad();
+  for (const v of ['', '   ', 'Note 1', ' Note 1 ']) {
+    clickEdit(t);
+    typeTitle(t, v);
+    clickSave(t);
+    await settleTitle(t);
+    assert.strictEqual(t.$('notepad-title').value, 'Note 1', JSON.stringify(v));
+    assert.deepStrictEqual(titleMode(t), READ_ONLY, JSON.stringify(v));
+  }
+  assert.deepStrictEqual(t.calls, []);
+});
+
+test('a failed save while editing shows the error toast, brings the previous title back and locks the field', async () => {
+  const t = load();
+  await t.openNotepad();
+  t.env.respond = () => Promise.reject(Object.assign(new Error('Disk full'), { status: 500 }));
+  clickEdit(t);
+  typeTitle(t, 'New name');
+  clickSave(t);
+  await settleTitle(t);
+  assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
+  assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+});
+
+test('a title over 200 characters is cut to 200 when saved from edit mode', async () => {
+  const t = load();
+  await t.openNotepad();
+  clickEdit(t);
+  typeTitle(t, 'y'.repeat(250));
+  clickSave(t);
+  await settleTitle(t);
+  assert.strictEqual(patches(t.calls)[0].body.title, 'y'.repeat(200));
+});
+
+test('locking while editing the title leaves the next session read-only with Edit showing', async () => {
+  const t = load();
+  await t.openNotepad();
+  clickEdit(t);
+  assert.deepStrictEqual(titleMode(t), EDITING);
+  t.state.data = { projects: [], notepads: [pad('a', 'Note 1')] };
+  t.resetNotepad();
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+  await t.openNotepad();
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
 });
 
 // ---------- Delete ----------
@@ -904,9 +1117,13 @@ test('typing "n" or "/" in the notepad title field or editor does not trigger th
   await t.openNotepad();
   const title = t.$('notepad-title');
   const editable = { tagName: 'DIV', isContentEditable: true };
+  assert.strictEqual(title.readOnly, true);
   for (const el of [title, editable]) {
     for (const k of ['n', 'N', '/']) assert.strictEqual(key(t, k, el, { target: el }).prevented, false, `${el.tagName} ${k}`);
   }
+  t.startNotepadTitleEdit();
+  assert.strictEqual(title.readOnly, false);
+  for (const k of ['n', 'N', '/']) assert.strictEqual(key(t, k, title, { target: title }).prevented, false, `editable title ${k}`);
   assert.strictEqual(t.$('entry-search').focused, 0);
   assert.ok(!t.log.includes('startEdit'));
   assert.strictEqual(t.state.view, 'notepad');

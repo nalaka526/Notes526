@@ -697,6 +697,7 @@
     dropNotepadEditor();
     $('notepad-items').replaceChildren();
     $('notepad-title').value = '';
+    setNotepadTitleEditing(false);
     $('notepad-status').textContent = '';
   }
 
@@ -867,6 +868,24 @@
       e.target.blur();
     }
   }
+
+  /** The title is read-only until Edit is clicked; then the Edit button turns into Save. */
+  function setNotepadTitleEditing(on) {
+    $('notepad-title').readOnly = !on;
+    $('edit-notepad-title').hidden = on;
+    $('save-notepad-title').hidden = !on;
+  }
+
+  function startNotepadTitleEdit() {
+    if (!currentNotepad()) return;
+    setNotepadTitleEditing(true);
+    const input = $('notepad-title');
+    input.focus();
+    input.select();
+  }
+
+  // Leaving the field ends editing. Its 'change' event (which saves) fires before 'blur'.
+  const endNotepadTitleEdit = () => setNotepadTitleEditing(false);
 
   async function deleteNotepad() {
     const n = currentNotepad();
@@ -1696,6 +1715,13 @@
   $('delete-notepad').addEventListener('click', deleteNotepad);
   $('notepad-title').addEventListener('change', saveNotepadTitle);
   $('notepad-title').addEventListener('keydown', onNotepadTitleKey);
+  $('notepad-title').addEventListener('blur', endNotepadTitleEdit);
+  setIcon($('edit-notepad-title'), 'edit');
+  setIcon($('save-notepad-title'), 'check');
+  $('edit-notepad-title').addEventListener('click', startNotepadTitleEdit);
+  // Keep the focus in the field on mousedown, so the click lands on Save before blur swaps the buttons.
+  $('save-notepad-title').addEventListener('mousedown', (e) => e.preventDefault());
+  $('save-notepad-title').addEventListener('click', () => $('notepad-title').blur());
   document.querySelector('.brand').addEventListener('click', goHome);
   $('fav-project').addEventListener('click', () => { const p = project(); if (p) toggleFavorite(p); });
   $('sort-entries').addEventListener('click', onSortClick);
