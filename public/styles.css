@@ -623,8 +623,10 @@ svg.filled { fill: currentColor; }
   background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 2px 8px; margin-left: -9px;
   text-overflow: ellipsis;
 }
-.notepad-title:hover { border-color: var(--border); }
-.notepad-title:focus { outline: none; border-color: var(--border-strong); background: var(--bg-elev); }
+.notepad-title[readonly] { cursor: default; }
+.notepad-title[readonly]:focus { outline: none; }
+.notepad-title:not([readonly]):hover { border-color: var(--border); }
+.notepad-title:not([readonly]):focus { outline: none; border-color: var(--border-strong); background: var(--bg-elev); }
 .notepad-status { margin: 0; white-space: nowrap; }
 .notepad-status.failed { color: var(--danger); }
 .notepad-editor .rt-area { min-height: 60vh; max-height: none; padding: 14px 16px; }
