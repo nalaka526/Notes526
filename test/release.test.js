@@ -161,6 +161,7 @@ test('the GitHub Release workflow bumps, builds, tags and publishes with release
   assert.match(wf, /statuses\/\$SHA/);
   assert.match(wf, /-f state=success -f context=checks/);
   assert.ok(wf.indexOf('npm test') < wf.indexOf('context=checks'), 'tests run before the status is reported');
+  assert.ok(wf.indexOf('HEAD:refs/heads/$BRANCH"') < wf.indexOf('context=checks'), 'GitHub has the commit before its status is set');
   assert.ok(wf.indexOf('context=checks') < wf.indexOf('HEAD:main'), 'the status is set before the push to main');
   assert.doesNotMatch(wf, /ci\.yml\/dispatches/, 'dispatched ci runs never satisfy a required check');
   const ci = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
