@@ -180,6 +180,8 @@ const items = (t) => t.$('notepad-items').children.map((li) => {
 });
 const editor = (t) => t.editors[t.editors.length - 1];
 const item = (t, id) => t.state.data.notepads.find((n) => n.id === id);
+// What the user sees as the title while not editing: the heading's text.
+const heading = (t) => t.$('notepad-name').textContent;
 
 // ---------- Page structure ----------
 test('index.html: Notepad nav item sits directly below Dashboard, with its own view in <main>', () => {
@@ -202,6 +204,7 @@ test('index.html: the Notepad view is a list of notepads on the left and the sel
   assert.match(list, /<ul id="notepad-items" class="notepad-items"><\/ul>/);
   const pane = view.slice(view.indexOf('<section class="notepad-pane">'), view.indexOf('</section>'));
   assert.ok(view.indexOf('<section class="notepad-pane">') > view.indexOf('</aside>'), 'pane after the list');
+  assert.match(pane, /<h2 id="notepad-name" class="notepad-name"><\/h2>/);
   assert.match(pane, /<input id="notepad-title"[^>]*type="text"[^>]*maxlength="200"[^>]*aria-label="Notepad title"/);
   assert.match(pane, /id="notepad-status"[^>]*aria-live="polite"/);
   assert.match(pane, /<button id="delete-notepad" class="icon-btn" type="button" title="Delete notepad" aria-label="Delete notepad"><\/button>/);
@@ -212,12 +215,15 @@ test('index.html: the Notepad view is a list of notepads on the left and the sel
   assert.ok(pane.indexOf('id="notepad-title"') < pane.indexOf('id="notepad-editor"'));
 });
 
-test('index.html: the title is read-only, with Edit title and (hidden) Save title buttons next to it in the header', () => {
+test('index.html: the title is a heading; the field is hidden and read-only, with Edit title and (hidden) Save title buttons next to it in the header', () => {
   const head = HTML.slice(HTML.indexOf('<header id="notepad-head"'), HTML.indexOf('</header>', HTML.indexOf('<header id="notepad-head"')));
+  assert.match(head, /<h2 id="notepad-name" class="notepad-name"><\/h2>/);
   assert.match(head, /<input id="notepad-title"[^>]*\sreadonly[\s/>]/);
+  assert.match(head, /<input id="notepad-title"[^>]*\shidden[\s/>]/);
   assert.match(head, /<button id="edit-notepad-title" class="icon-btn" type="button" title="Edit title" aria-label="Edit title"><\/button>/);
   assert.match(head, /<button id="save-notepad-title" class="icon-btn" type="button" title="Save title" aria-label="Save title" hidden><\/button>/);
   const at = (id) => head.indexOf(`id="${id}"`);
+  assert.ok(at('notepad-name') !== -1 && at('notepad-name') < at('notepad-title'), 'heading before the field');
   assert.ok(at('notepad-title') < at('edit-notepad-title') && at('edit-notepad-title') < at('save-notepad-title'));
   assert.ok(at('save-notepad-title') < at('notepad-status'), 'buttons sit right next to the title');
 });
@@ -270,6 +276,19 @@ test('CSS: the read-only title has the default cursor and no hover/focus border;
   assert.match(cssRule('.notepad-title'), /border: 1px solid transparent;/);
 });
 
+test('CSS: the title heading matches the field (30px/750, 38px high, 24px on small screens) and cuts a long title off on one line', () => {
+  const rule = cssRule('.notepad-name');
+  assert.match(rule, /flex: 1; min-width: 0; margin: 0;/);
+  assert.match(rule, /font-size: 30px; font-weight: 750;/);
+  assert.match(rule, /line-height: 38px;/, 'same height as the 38px title field');
+  assert.match(rule, /overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
+  assert.match(CSS, /input\[type="text"\][^{]*\{\s*width: 100%; height: 38px;/, 'the field is 38px high');
+  const small = CSS.slice(CSS.indexOf('.notepad-empty .btn'));
+  assert.match(small, /@media \(max-width: 760px\) \{[^}]*\}\s*\.notepad-name, \.notepad-title \{ font-size: 24px; \}/);
+  // The field is hidden by the global [hidden] rule, which no display rule overrides.
+  assert.match(CSS, /\[hidden\] \{ display: none !important; \}/);
+});
+
 test('README describes multiple notepads', () => {
   const line = README.split('\n').find((l) => l.startsWith('- **Notepad:**'));
   assert.ok(line);
@@ -277,6 +296,9 @@ test('README describes multiple notepads', () => {
   assert.match(line, /listed on the left/);
   assert.match(line, /\*\*Note 1\*\*, \*\*Note 2\*\*/);
   assert.match(line, /rename/);
+  assert.match(line, /click the pencil \(\*\*Edit title\*\*\)/);
+  assert.match(line, /\*\*Save title\*\* \(Enter or clicking away also saves, Esc cancels\)/);
+  assert.doesNotMatch(line, /click the title/);
   assert.match(line, /deletes the selected notepad permanently, after you confirm/);
   assert.match(line, /Each notepad holds up to 200,000 characters/);
   assert.match(line, /its content becomes \*\*Note 1\*\*/);
@@ -339,6 +361,9 @@ test('the list shows every notepad in order with the first selected; the pane sh
   assert.deepStrictEqual(items(t).map((i) => [i.title, i.active, i.current]), [['Note 1', true, 'true'], ['Shopping', false, undefined], ['Note 3', false, undefined]]);
   assert.strictEqual(t.$('notepad-items').children[1].children[0].attrs.title, 'Shopping', 'full title on hover');
   assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.strictEqual(heading(t), 'Note 1');
+  assert.strictEqual(t.$('notepad-name').hidden, false, 'the heading shows the title');
+  assert.strictEqual(t.$('notepad-title').hidden, true, 'no text box while viewing');
   assert.strictEqual(t.editors.length, 1);
   assert.strictEqual(t.editors[0].opts.html, '<p>one</p>');
   assert.strictEqual(t.$('notepad-empty').hidden, true);
@@ -396,6 +421,7 @@ test('clicking another notepad shows its title and content in a new editor (one 
   assert.strictEqual(editor(t).opts.html, '<p>two</p>');
   assert.deepStrictEqual(t.$('notepad-editor').children, [editor(t).el], 'only the new editor is mounted');
   assert.strictEqual(t.$('notepad-title').value, 'Shopping');
+  assert.strictEqual(heading(t), 'Shopping');
   assert.deepStrictEqual(items(t).map((i) => i.active), [false, true]);
   t.tick(50);
   assert.strictEqual(editor(t).focused, 1, 'its editor gets focus');
@@ -462,6 +488,7 @@ test('New notepad creates one via POST, adds it at the end, selects it and focus
   assert.strictEqual(t.state.notepadId, 'new1');
   assert.deepStrictEqual(items(t).map((i) => [i.title, i.active]), [['Note 1', false], ['Note 2', false], ['Note 10', true]]);
   assert.strictEqual(t.$('notepad-title').value, 'Note 10', 'the title the server picked');
+  assert.strictEqual(heading(t), 'Note 10');
   assert.strictEqual(editor(t).opts.html, '');
   assert.deepStrictEqual(t.$('notepad-editor').children, [editor(t).el]);
   t.tick(50);
@@ -501,6 +528,7 @@ test('changing the title saves it (trimmed) with PATCH {title} and updates the l
   assert.strictEqual(item(t, 'a').html, '', 'content untouched by the rename response');
   assert.deepStrictEqual(items(t).map((i) => i.title), ['Groceries', 'Note 2']);
   assert.strictEqual(t.$('notepad-title').value, 'Groceries');
+  assert.strictEqual(heading(t), 'Groceries');
   assert.strictEqual(t.editors.length, 1, 'the editor is not rebuilt (caret stays)');
   // Titles are capped at 200 characters.
   t.$('notepad-title').value = 'x'.repeat(250);
@@ -515,6 +543,7 @@ test('an empty, whitespace-only or unchanged title is not saved and the previous
     t.$('notepad-title').value = v;
     await t.saveNotepadTitle();
     assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+    assert.strictEqual(heading(t), 'Note 1');
   }
   assert.deepStrictEqual(t.calls, []);
 });
@@ -551,6 +580,7 @@ test('a failed rename shows a toast and the previous title comes back', async ()
   assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
   assert.strictEqual(item(t, 'a').title, 'Note 1');
   assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.strictEqual(heading(t), 'Note 1');
 });
 
 test('re-rendering never overwrites the title field while it has focus', async () => {
@@ -571,9 +601,16 @@ test('re-rendering never overwrites the title field while it has focus', async (
 });
 
 // ---------- Title edit mode (issue #21) ----------
-const READ_ONLY = { readOnly: true, edit: true, save: false };
-const EDITING = { readOnly: false, edit: false, save: true };
-const titleMode = (t) => ({ readOnly: t.$('notepad-title').readOnly, edit: !t.$('edit-notepad-title').hidden, save: !t.$('save-notepad-title').hidden });
+// Viewing: only the heading shows (no text box). Editing: the field replaces the heading (issue #27).
+const READ_ONLY = { readOnly: true, name: true, input: false, edit: true, save: false };
+const EDITING = { readOnly: false, name: false, input: true, edit: false, save: true };
+const titleMode = (t) => ({
+  readOnly: t.$('notepad-title').readOnly,
+  name: !t.$('notepad-name').hidden,
+  input: !t.$('notepad-title').hidden,
+  edit: !t.$('edit-notepad-title').hidden,
+  save: !t.$('save-notepad-title').hidden,
+});
 // A browser ignores typing in a read-only field.
 const typeTitle = (t, v) => { const input = t.$('notepad-title'); if (!input.readOnly) input.value = v; };
 const clickEdit = (t) => t.$('edit-notepad-title').dispatch('click');
@@ -599,13 +636,29 @@ test('the title is read-only (typing changes nothing, no PATCH) after open, sele
   assert.deepStrictEqual(t.calls, [], 'no PATCH');
   await t.selectNotepad('b');
   assert.deepStrictEqual(titleMode(t), READ_ONLY, 'selected');
+  assert.strictEqual(heading(t), 'Note 2');
   await t.newNotepad();
   assert.deepStrictEqual(titleMode(t), READ_ONLY, 'created');
+  assert.strictEqual(heading(t), 'Note 10');
   assert.strictEqual(t.$('notepad-title').focused, 1, 'a new notepad does not start editing its title');
   t.state.data = { projects: [], notepads: [pad('z', 'Next session')] };
   t.resetNotepad();
+  assert.strictEqual(heading(t), '', 'heading cleared on reset');
+  assert.strictEqual(t.$('notepad-name').title, '', 'tooltip cleared on reset');
   await t.openNotepad();
+  t.renderMain(); // what enterApp() does after unlocking
   assert.deepStrictEqual(titleMode(t), READ_ONLY, 'shown after unlocking');
+  assert.strictEqual(heading(t), 'Next session');
+});
+
+test('the heading carries the full title as its tooltip, for titles cut off with an ellipsis', async () => {
+  const long = 'A very long notepad title '.repeat(7).trim();
+  const t = load({ notepads: [pad('a', long), pad('b', 'Short')] });
+  await t.openNotepad();
+  assert.strictEqual(heading(t), long);
+  assert.strictEqual(t.$('notepad-name').title, long);
+  await t.selectNotepad('b');
+  assert.strictEqual(t.$('notepad-name').title, 'Short', 'follows the selection');
 });
 
 test('the Edit title button sits in the header, so it is hidden with it in the empty state; Edit there does nothing', async () => {
@@ -625,7 +678,8 @@ test('clicking Edit title unlocks the field, focuses it, selects its text and sh
   await t.openNotepad();
   clickEdit(t);
   const input = t.$('notepad-title');
-  assert.deepStrictEqual(titleMode(t), EDITING);
+  assert.deepStrictEqual(titleMode(t), EDITING, 'the field replaces the heading');
+  assert.strictEqual(input.value, 'Note 1', 'the field holds the current title');
   assert.strictEqual(input.focused, 1);
   assert.strictEqual(input.selected, 1);
   typeTitle(t, 'Typed');
@@ -643,6 +697,8 @@ test('Save title saves the trimmed title with a single PATCH, updates the list a
   assert.deepStrictEqual(plain(t.calls.map((c) => [c.method, c.url, c.body])), [['PATCH', '/api/notepads/a', { title: 'Groceries' }]]);
   assert.deepStrictEqual(items(t).map((i) => i.title), ['Groceries', 'Note 2']);
   assert.strictEqual(t.$('notepad-title').value, 'Groceries');
+  assert.strictEqual(heading(t), 'Groceries');
+  assert.strictEqual(t.$('notepad-name').title, 'Groceries');
   assert.deepStrictEqual(titleMode(t), READ_ONLY, 'Edit shows again');
   assert.strictEqual(t.$('notepad-title').focused, 1, 'Save does not reopen editing');
 });
@@ -657,6 +713,7 @@ test('Enter while editing saves like Save title', async () => {
   await settleTitle(t);
   assert.deepStrictEqual(plain(patches(t.calls).map((c) => c.body)), [{ title: 'Renamed' }]);
   assert.strictEqual(item(t, 'a').title, 'Renamed');
+  assert.strictEqual(heading(t), 'Renamed');
   assert.deepStrictEqual(titleMode(t), READ_ONLY);
 });
 
@@ -668,6 +725,7 @@ test('Esc while editing brings the previous title back, sends no PATCH and locks
   t.$('notepad-title').dispatch('keydown', { key: 'Escape' });
   await settleTitle(t);
   assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.strictEqual(heading(t), 'Note 1');
   assert.deepStrictEqual(t.calls, []);
   assert.deepStrictEqual(titleMode(t), READ_ONLY);
 });
@@ -685,6 +743,7 @@ test('clicking elsewhere (even another notepad) while editing saves the title to
   assert.strictEqual(item(t, 'b').title, 'Note 2');
   assert.strictEqual(t.state.notepadId, 'b');
   assert.strictEqual(t.$('notepad-title').value, 'Note 2');
+  assert.strictEqual(heading(t), 'Note 2');
   assert.deepStrictEqual(titleMode(t), READ_ONLY);
 });
 
@@ -697,6 +756,7 @@ test('an empty, whitespace-only or unchanged title sends no PATCH, comes back an
     clickSave(t);
     await settleTitle(t);
     assert.strictEqual(t.$('notepad-title').value, 'Note 1', JSON.stringify(v));
+    assert.strictEqual(heading(t), 'Note 1', JSON.stringify(v));
     assert.deepStrictEqual(titleMode(t), READ_ONLY, JSON.stringify(v));
   }
   assert.deepStrictEqual(t.calls, []);
@@ -712,7 +772,36 @@ test('a failed save while editing shows the error toast, brings the previous tit
   await settleTitle(t);
   assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
   assert.strictEqual(t.$('notepad-title').value, 'Note 1');
+  assert.strictEqual(heading(t), 'Note 1');
   assert.deepStrictEqual(titleMode(t), READ_ONLY);
+});
+
+test('while the rename PATCH runs the heading already shows the new title; after a failure it goes back', async () => {
+  const t = load();
+  await t.openNotepad();
+  let settle;
+  t.env.respond = (m, u, b) => new Promise((resolve, reject) => { settle = { ok: () => resolve(t.fakeServer(m, u, b)), fail: () => reject(Object.assign(new Error('Disk full'), { status: 500 })) }; });
+  clickEdit(t);
+  typeTitle(t, '  Groceries  ');
+  clickSave(t);
+  await flush();
+  assert.strictEqual(patches(t.calls).length, 1, 'PATCH in flight');
+  assert.deepStrictEqual(titleMode(t), READ_ONLY);
+  assert.strictEqual(heading(t), 'Groceries', 'no flash of the old title');
+  settle.ok();
+  await settleTitle(t);
+  assert.strictEqual(heading(t), 'Groceries');
+
+  clickEdit(t);
+  typeTitle(t, 'Second');
+  clickSave(t);
+  await flush();
+  assert.strictEqual(heading(t), 'Second');
+  settle.fail();
+  await settleTitle(t);
+  assert.deepStrictEqual(t.toasts, [{ msg: 'Disk full', err: true }]);
+  assert.strictEqual(heading(t), 'Groceries', 'back to the previous title');
+  assert.strictEqual(t.$('notepad-name').title, 'Groceries');
 });
 
 test('a title over 200 characters is cut to 200 when saved from edit mode', async () => {
@@ -1028,6 +1117,7 @@ test('unlocking loads the notepads from /api/data and a new session never shows 
   assert.strictEqual(t.editors[0].opts.html, '<p>from vault</p>');
   assert.deepStrictEqual(items(t).map((i) => i.title), ['From vault', 'Second']);
   assert.strictEqual(t.$('notepad-title').value, 'From vault');
+  assert.strictEqual(heading(t), 'From vault');
   assert.deepStrictEqual(t.calls.map((c) => c.url), ['/api/data'], 'no extra request for the notepads');
 
   await t.lockNow();
@@ -1036,6 +1126,7 @@ test('unlocking loads the notepads from /api/data and a new session never shows 
   assert.deepStrictEqual(t.$('notepad-editor').children, [], 'editor removed from the page');
   assert.deepStrictEqual(t.$('notepad-items').children, [], 'list cleared');
   assert.strictEqual(t.$('notepad-title').value, '', 'title cleared');
+  assert.strictEqual(heading(t), '', 'heading cleared');
   assert.strictEqual(t.$('notepad-status').textContent, '');
 
   t.env.respond = () => Promise.resolve({ projects: [], notepads: [pad('w1', 'Other vault')] });
@@ -1044,6 +1135,7 @@ test('unlocking loads the notepads from /api/data and a new session never shows 
   assert.strictEqual(t.editors.length, 2, 'a fresh editor for the new session');
   assert.deepStrictEqual(items(t).map((i) => i.title), ['Other vault']);
   assert.strictEqual(t.$('notepad-title').value, 'Other vault');
+  assert.strictEqual(heading(t), 'Other vault');
 
   // A vault without the field (brand-new) shows the empty state.
   await t.lockNow();
