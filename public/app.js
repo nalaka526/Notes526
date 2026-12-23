@@ -697,6 +697,8 @@
     dropNotepadEditor();
     $('notepad-items').replaceChildren();
     $('notepad-title').value = '';
+    $('notepad-name').textContent = '';
+    $('notepad-name').title = '';
     setNotepadTitleEditing(false);
     $('notepad-status').textContent = '';
   }
@@ -739,6 +741,9 @@
     }
     const title = $('notepad-title');
     if (document.activeElement !== title) title.value = cur.title;
+    // The heading shown while not editing; its tooltip holds the full title when it is cut off.
+    $('notepad-name').textContent = cur.title;
+    $('notepad-name').title = cur.title;
     renderNotepadStatus();
   }
 
@@ -847,6 +852,8 @@
     if (!n) return;
     const title = input.value.trim().slice(0, 200);
     if (!title || title === n.title) { input.value = n.title; return; }
+    // Show the new title at once; renderNotepad() below puts back the saved (or, on failure, the old) one.
+    $('notepad-name').textContent = title;
     const session = notepadSession;
     try {
       const saved = await api('PATCH', `/api/notepads/${n.id}`, { title });
@@ -869,9 +876,11 @@
     }
   }
 
-  /** The title is read-only until Edit is clicked; then the Edit button turns into Save. */
+  /** The title is a plain heading until Edit is clicked; then the field replaces it and Edit turns into Save. */
   function setNotepadTitleEditing(on) {
     $('notepad-title').readOnly = !on;
+    $('notepad-title').hidden = !on;
+    $('notepad-name').hidden = on;
     $('edit-notepad-title').hidden = on;
     $('save-notepad-title').hidden = !on;
   }

@@ -618,6 +618,11 @@ svg.filled { fill: currentColor; }
 .notepad-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .notepad-pane { min-width: 0; }
 .notepad-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+/* Same size as the title field (38px high), so switching to editing does not move the header. */
+.notepad-name {
+  flex: 1; min-width: 0; margin: 0; font-size: 30px; font-weight: 750; line-height: 38px; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .notepad-title {
   flex: 1; min-width: 0; font: inherit; font-size: 30px; font-weight: 750; color: var(--text);
   background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 2px 8px; margin-left: -9px;
@@ -633,7 +638,7 @@ svg.filled { fill: currentColor; }
 .notepad-empty .btn { margin-top: 12px; }
 @media (max-width: 760px) {
   .notepad { grid-template-columns: 1fr; gap: 16px; padding: 20px 16px 60px; }
-  .notepad-title { font-size: 24px; }
+  .notepad-name, .notepad-title { font-size: 24px; }
   .notepad-status { white-space: normal; }
 }
 .rt-area.is-empty::before { content: attr(data-placeholder); color: var(--text-3); pointer-events: none; position: absolute; }
