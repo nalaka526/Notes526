@@ -4,7 +4,7 @@ A local, password-protected notes app for keeping records per project. Everythin
 
 ## Install
 
-You need **Windows 10 or 11** and **[Node.js](https://nodejs.org) 18 or later**. The installer can install Node.js for you. Nothing else is required: the app has no dependencies to download.
+You need **Windows 10 or 11** and **[Node.js](https://nodejs.org) 18 or later**. The installer can install Node.js for you. Nothing else is required: the app has no dependencies to download (the note editor library is bundled in the app folder).
 
 ### 1. Get the files
 
@@ -68,7 +68,7 @@ npm start
 
 This opens `http://127.0.0.1:4321` in your browser. The first time, you choose a password; after that you unlock with it.
 
-Requires Node.js 18 or later. There are no dependencies to install.
+Requires Node.js 18 or later. There are no dependencies to install: the note editor library is bundled in `public/`.
 
 ## How it works
 
@@ -79,7 +79,7 @@ Requires Node.js 18 or later. There are no dependencies to install.
 - **Hidden values:** in the editor, press the eye button on a value to mark it hidden. It then shows blurred; click its eye button (or the blurred text) to reveal it. It hides again when you leave the project or lock. Copy works without revealing.
 - **Copy a key or a value:** hover a key/value pair to show copy buttons for both the key and the value. On narrow screens they are always visible.
 - **Open links in a new tab:** hover a web link in a note (while reading it or in the note editor) to show an "Open link in new tab" icon next to it. Web addresses (`https://…`, `http://…` or `www.…`) typed into key/value values and text values are shown as links with the same icon. Hidden values show no icon until revealed. Stored values stay plain text and copy buttons still copy the original text.
-- **Notes** have a formatting toolbar: bold, italic, underline, strikethrough, heading, bulleted and numbered lists, quote, inline code and links. `Ctrl+B` / `Ctrl+I` / `Ctrl+U` and `Ctrl+K` (link) work too, and `Tab` / `Shift+Tab` indent list items. For inline code, press the code button, type, then press it again to continue in normal text. Pasted content keeps its basic formatting, but colours, fonts, images and anything unsafe are removed. Notes are searchable and encrypted like everything else.
+- **Notes** have a formatting toolbar: bold, italic, underline, strikethrough, heading, bulleted and numbered lists, quote, inline code, code block and links. `Ctrl+B` / `Ctrl+I` / `Ctrl+U` and `Ctrl+K` (link) work too, and `Tab` / `Shift+Tab` indent list items. **Quote** and **Code block** work on whole lines: put the caret on a line (or select several) and press the button to turn it on, press it again to turn it off; Enter on an empty quote line leaves the quote, and a code block keeps its line breaks. **Inline code** works like bold: select text and press it to mark it as code, press it again to remove it. The editor is [Quill](https://quilljs.com); existing notes open in it unchanged. Pasted content keeps its basic formatting, but colours, fonts, images and anything unsafe are removed. Notes are searchable and encrypted like everything else.
 - **Colour themes:** in **Settings › Appearance**, pick an accent colour (Green, Blue, Purple, Rose, Orange or Teal). It works with light and dark mode and is remembered in this browser.
 - **Version history:** each time you save an entry, the previous version is kept (up to 50 per entry). Click the `vN` chip next to an entry's time to browse its versions and restore one. Restoring is itself saved as a new version, so nothing is lost.
 - **Archive, then delete:** the archive button on an entry or project hides it without deleting it. Archived entries appear under **Archived entries** at the bottom of the project, and archived projects under **Archived projects** at the bottom of the dashboard. From there you can **Restore** them, or **Delete** them permanently, which can't be undone. Only archived items can be permanently deleted.
@@ -165,3 +165,5 @@ npm test
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE).
+
+The note editor uses [Quill](https://quilljs.com) 2.0.3 (`public/quill.js`, `public/quill.core.css`), unchanged, under its BSD 3-Clause license ([public/QUILL-LICENSE.txt](public/QUILL-LICENSE.txt)).

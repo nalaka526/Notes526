@@ -180,13 +180,14 @@
     { cmd: 'bold', label: 'Bold (Ctrl+B)', text: 'B', cls: 'b' },
     { cmd: 'italic', label: 'Italic (Ctrl+I)', text: 'I', cls: 'i' },
     { cmd: 'underline', label: 'Underline (Ctrl+U)', text: 'U', cls: 'u' },
-    { cmd: 'strikeThrough', label: 'Strikethrough', text: 'S', cls: 's' },
+    { cmd: 'strike', label: 'Strikethrough', text: 'S', cls: 's' },
     { sep: true },
     { cmd: 'heading', label: 'Heading', text: 'H' },
-    { cmd: 'insertUnorderedList', label: 'Bulleted list', icon: 'ul' },
-    { cmd: 'insertOrderedList', label: 'Numbered list', icon: 'ol' },
+    { cmd: 'bullet', label: 'Bulleted list', icon: 'ul' },
+    { cmd: 'ordered', label: 'Numbered list', icon: 'ol' },
     { cmd: 'quote', label: 'Quote', icon: 'quote' },
-    { cmd: 'code', label: 'Code', text: '</>' , cls: 'code' },
+    { cmd: 'code', label: 'Inline code', text: '</>', cls: 'code' },
+    { cmd: 'codeBlock', label: 'Code block', icon: 'codeBlock' },
     { cmd: 'link', label: 'Link (Ctrl+K)', icon: 'link' },
     { sep: true },
     { cmd: 'clear', label: 'Clear formatting', icon: 'clear' },
@@ -195,6 +196,7 @@
     ul: '<circle cx="4" cy="6" r="1.3"/><circle cx="4" cy="12" r="1.3"/><circle cx="4" cy="18" r="1.3"/><path d="M9 6h11M9 12h11M9 18h11"/>',
     ol: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4.5 5.2 4v4M3.6 14.2c.2-.7.8-1 1.4-1 .8 0 1.3.5 1.3 1.1 0 .9-1.3 1.5-2.7 2.7h2.8"/>',
     quote: '<path d="M5 7h5v5H7c0 2 1 3 3 3v2c-3.5 0-5-2.2-5-5V7zM14 7h5v5h-3c0 2 1 3 3 3v2c-3.5 0-5-2.2-5-5V7z"/>',
+    codeBlock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m9.5 9.5-2.5 2.5 2.5 2.5M14.5 9.5l2.5 2.5-2.5 2.5"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
     clear: '<path d="M6 5h12M12 5 9 19M4 20 20 4" />',
     external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
@@ -235,8 +237,24 @@
     return btn;
   }
 
+  // The formats the editor may create. Everything else (images, colours, fonts, ...) is never
+  // produced, and what is saved always goes through sanitize() anyway.
+  const FORMATS = ['bold', 'italic', 'underline', 'strike', 'header', 'list', 'indent', 'blockquote', 'code', 'code-block', 'link'];
+
   /**
-   * Creates a formatting editor.
+   * Turns the editor's HTML (Quill's getSemanticHTML) into the stored format.
+   * Quill writes every space as &nbsp;: a single one becomes a normal space again, and in a run
+   * only the first does (so double spaces still show). Its code blocks end with a "\n" that
+   * would add an empty line on every save.
+   */
+  function fromEditor(html) {
+    return sanitize(String(html || '')
+      .replace(/(?:&nbsp;)+/g, (m) => ' ' + ' '.repeat(m.length / 6 - 1))
+      .replace(/\n<\/pre>/g, '</pre>'));
+  }
+
+  /**
+   * Creates a formatting editor (built on Quill, public/quill.js).
    * opts: { html, placeholder, onChange(html), askLink(currentHref) => Promise<string|null> }
    */
   function editor(opts) {
@@ -246,15 +264,50 @@
     bar.className = 'rt-bar';
     bar.setAttribute('role', 'toolbar');
     bar.setAttribute('aria-label', 'Formatting');
-    const area = document.createElement('div');
-    area.className = 'rt-area';
-    area.contentEditable = 'true';
+    const holder = document.createElement('div');
+    holder.className = 'rt-box';
+    const placeholder = opts.placeholder || 'Write a note…';
+    const Quill = window.Quill;
+    const quill = new Quill(holder, {
+      theme: undefined, // no Quill theme: the toolbar and look are this app's own
+      formats: FORMATS,
+      placeholder,
+      modules: {
+        toolbar: false,
+        uploader: { handler() {} }, // dropped or pasted files are ignored (no images in notes)
+        keyboard: {
+          bindings: {
+            link: { key: 'k', shortKey: true, handler() { run('link'); return false; } },
+            // Tab / Shift+Tab indent and outdent a list item wherever the caret is in it
+            // (Quill only does it at the start of the line).
+            indent: {
+              key: 'Tab', format: ['blockquote', 'indent', 'list'],
+              handler(range, ctx) {
+                if (ctx.collapsed && ctx.offset !== 0 && !ctx.format.list) return true;
+                quill.format('indent', '+1', 'user'); return false;
+              },
+            },
+            outdent: {
+              key: 'Tab', shiftKey: true, format: ['blockquote', 'indent', 'list'],
+              handler(range, ctx) {
+                if (ctx.collapsed && ctx.offset !== 0 && !ctx.format.list) return true;
+                quill.format('indent', '-1', 'user'); return false;
+              },
+            },
+          },
+        },
+      },
+    });
+    const area = quill.root;
+    area.classList.add('rt-area');
     area.spellcheck = true;
     area.setAttribute('role', 'textbox');
     area.setAttribute('aria-multiline', 'true');
     area.setAttribute('aria-label', 'Note');
-    area.dataset.placeholder = opts.placeholder || 'Write a note…';
-    area.appendChild(fragment(opts.html));
+    area.dataset.placeholder = placeholder;
+    // Existing notes are converted into the editor silently: opening one never counts as a change.
+    quill.setContents(quill.clipboard.convert({ html: sanitize(opts.html) }), 'silent');
+    quill.history?.clear();
 
     const btns = {};
     for (const b of BUTTONS) {
@@ -275,130 +328,66 @@
     // so it can't end up in the saved note.
     const openBtn = openIcon('', 'rt-open-link');
     openBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keep the caret and focus
-    wrap.append(bar, area, openBtn);
+    wrap.append(bar, holder, openBtn);
 
-    const exec = (cmd, val) => document.execCommand(cmd, false, val);
-    const selInArea = () => {
-      const sel = window.getSelection();
-      return sel.rangeCount && area.contains(sel.getRangeAt(0).commonAncestorContainer) ? sel : null;
-    };
-    const closest = (tag) => {
-      const sel = selInArea();
-      if (!sel) return null;
-      let n = sel.anchorNode;
-      while (n && n !== area) { if (n.nodeName === tag) return n; n = n.parentNode; }
-      return null;
-    };
-    const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const setEmpty = () => area.classList.toggle('is-empty', area.classList.contains('ql-blank'));
 
-    function changed() {
-      area.classList.toggle('is-empty', !area.textContent.trim() && !area.querySelector('li'));
-      opts.onChange?.(sanitize(area.innerHTML));
+    // Keeps aria-pressed on the buttons (and "on" on the link button) in step with the caret.
+    function refresh(range = quill.getSelection()) {
+      if (!range) return;
+      const f = quill.getFormat(range);
+      const set = (k, on) => btns[k]?.setAttribute('aria-pressed', on ? 'true' : 'false');
+      for (const k of ['bold', 'italic', 'underline', 'strike', 'code']) set(k, !!f[k]);
+      set('heading', !!f.header);
+      set('bullet', f.list === 'bullet');
+      set('ordered', f.list === 'ordered');
+      set('quote', !!f.blockquote);
+      set('codeBlock', !!f['code-block']);
+      btns.link.classList.toggle('on', !!f.link);
+    }
+
+    const TOGGLES = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike', quote: 'blockquote', code: 'code', codeBlock: 'code-block' };
+
+    async function run(cmd) {
+      const range = quill.getSelection(true);
+      const cur = quill.getFormat(range);
+      if (TOGGLES[cmd]) quill.format(TOGGLES[cmd], !cur[TOGGLES[cmd]], 'user');
+      else if (cmd === 'heading') quill.format('header', cur.header === 3 ? false : 3, 'user');
+      else if (cmd === 'bullet' || cmd === 'ordered') quill.format('list', cur.list === cmd ? false : cmd, 'user');
+      else if (cmd === 'clear') quill.removeFormat(range.index, range.length, 'user');
+      else if (cmd === 'link') await editLink(range, typeof cur.link === 'string' ? cur.link : '');
       refresh();
     }
 
-    function refresh() {
-      if (!selInArea()) return;
-      const st = (c) => { try { return document.queryCommandState(c); } catch { return false; } };
-      const set = (k, on) => btns[k]?.setAttribute('aria-pressed', on ? 'true' : 'false');
-      for (const c of ['bold', 'italic', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList']) set(c, st(c));
-      set('underline', !!closest('U')); // links look underlined but are not
-      set('heading', !!closest('H3'));
-      set('quote', !!closest('BLOCKQUOTE'));
-      set('code', !!closest('CODE'));
-      btns.link.classList.toggle('on', !!closest('A'));
-    }
-
-    async function run(cmd) {
-      area.focus();
-      if (!selInArea()) {
-        const r = document.createRange(); r.selectNodeContents(area); r.collapse(false);
-        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    async function editLink(range, current) {
+      // With just a caret inside a link, the whole link is edited.
+      let target = range;
+      if (current && !range.length) {
+        const [blot, offset] = quill.scroll.descendant(Quill.import('formats/link'), range.index);
+        if (blot) target = { index: range.index - offset, length: blot.length() };
       }
-      exec('styleWithCSS', false);
-      switch (cmd) {
-        case 'heading': exec('formatBlock', closest('H3') ? 'p' : 'h3'); break;
-        case 'quote': exec('formatBlock', closest('BLOCKQUOTE') ? 'p' : 'blockquote'); break;
-        case 'code': {
-          const code = closest('CODE');
-          const sel = window.getSelection();
-          // Done by hand: Chrome's editing commands turn <code> into styled <span>/<font> tags.
-          // A zero-width space (stripped when saving) gives the caret a plain spot to type in.
-          const ZW = '\u200b';
-          const place = (node, offset) => { const r = document.createRange(); r.setStart(node, offset); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); };
-          if (code && sel.isCollapsed) {
-            // Caret inside code: step out so the next characters are plain text.
-            const t = document.createTextNode(ZW);
-            code.after(t);
-            place(t, 1);
-          } else if (code) {
-            // Selection inside code: remove the code formatting.
-            const t = document.createTextNode(code.textContent.replace(/\u200b/g, ''));
-            code.replaceWith(t);
-            const r = document.createRange(); r.selectNodeContents(t); sel.removeAllRanges(); sel.addRange(r);
-          } else {
-            const r = sel.getRangeAt(0);
-            const el = document.createElement('code');
-            const empty = r.collapsed;
-            el.textContent = empty ? ZW : r.toString();
-            r.deleteContents();
-            r.insertNode(el);
-            if (empty) place(el.firstChild, 1); // type inside; press Code again to leave
-            else { const t = document.createTextNode(ZW); el.after(t); place(t, 1); }
-          }
-          break;
-        }
-        case 'link': {
-          const sel = window.getSelection();
-          const saved = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-          const a = closest('A');
-          const url = await opts.askLink?.(a ? a.getAttribute('href') : '');
-          area.focus();
-          if (saved) { sel.removeAllRanges(); sel.addRange(saved); }
-          if (url == null) break;
-          if (a) { const r = document.createRange(); r.selectNode(a); sel.removeAllRanges(); sel.addRange(r); }
-          if (!url.trim()) { if (a) exec('unlink'); break; }
-          let href = url.trim();
-          if (!/^[a-z]+:/i.test(href)) href = (href.includes('@') && !href.includes('/') ? 'mailto:' : 'https://') + href;
-          if (!safeHref(href)) break;
-          if (sel.isCollapsed) exec('insertHTML', `<a href="${escapeHtml(href)}">${escapeHtml(url.trim())}</a>`);
-          else exec('createLink', href);
-          break;
-        }
-        case 'clear':
-          exec('removeFormat');
-          if (closest('A')) exec('unlink');
-          if (closest('H3') || closest('BLOCKQUOTE')) exec('formatBlock', 'p');
-          break;
-        default: exec(cmd);
-      }
-      changed();
-    }
-
-    area.addEventListener('input', changed);
-    area.addEventListener('keyup', refresh);
-    area.addEventListener('mouseup', refresh);
-    area.addEventListener('focus', () => { exec('defaultParagraphSeparator', 'p'); refresh(); });
-    area.addEventListener('keydown', (e) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); run('link'); return; }
-      if (mod && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); run({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]); return; }
-      if (e.key === 'Tab' && closest('LI')) { e.preventDefault(); exec(e.shiftKey ? 'outdent' : 'indent'); changed(); }
-    });
-    area.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const html = e.clipboardData.getData('text/html');
-      if (html) {
-        const clean = sanitize(html);
-        if (clean) exec('insertHTML', clean); else exec('insertText', e.clipboardData.getData('text/plain'));
+      const url = await opts.askLink?.(current);
+      quill.focus();
+      quill.setSelection(range, 'silent');
+      if (url == null) return;
+      if (!url.trim()) { if (current) quill.formatText(target.index, target.length, 'link', false, 'user'); return; }
+      let href = url.trim();
+      if (!/^[a-z]+:/i.test(href)) href = (href.includes('@') && !href.includes('/') ? 'mailto:' : 'https://') + href;
+      if (!safeHref(href)) return;
+      if (target.length) {
+        quill.formatText(target.index, target.length, 'link', href, 'user');
       } else {
-        exec('insertText', e.clipboardData.getData('text/plain'));
+        quill.insertText(range.index, url.trim(), 'link', href, 'user');
+        quill.setSelection(range.index + url.trim().length, 0, 'silent');
       }
-    });
-    area.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const t = e.dataTransfer.getData('text/plain');
-      if (t) { area.focus(); exec('insertText', t); }
+    }
+
+    // Every edit ('user' typing/paste/toolbar, 'api' calls; never the silent load) is saved as clean HTML.
+    quill.on('text-change', () => { opts.onChange?.(fromEditor(quill.getSemanticHTML())); });
+    // Like Quill's own toolbar: read the range without quill.getSelection(), which would update() mid-event.
+    quill.on('editor-change', (name, value) => {
+      setEmpty();
+      refresh(name === 'selection-change' ? value : quill.selection.getRange()[0]);
     });
     area.addEventListener('click', (e) => { if (e.target.closest('a')) e.preventDefault(); });
 
@@ -431,8 +420,8 @@
     openBtn.addEventListener('click', hideOpen);
     for (const t of ['input', 'scroll', 'blur', 'keydown']) area.addEventListener(t, hideOpen);
 
-    area.classList.toggle('is-empty', !area.textContent.trim() && !area.querySelector('li'));
-    return { el: wrap, focus: () => area.focus() };
+    setEmpty();
+    return { el: wrap, focus: () => quill.focus() };
   }
 
   window.RichText = { sanitize, toText, render, fragment, editor, safeHref, findUrls, openIcon };

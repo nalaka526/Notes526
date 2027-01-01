@@ -171,6 +171,59 @@ function fire(el, type, { bubbles = true, ...extra } = {}) {
   return ev;
 }
 
+/**
+ * A small stand-in for Quill (public/quill.js can't run against the fake DOM). It records the
+ * calls the editor makes, shows "loaded" HTML as-is in its root, and lets a test fire Quill's
+ * events. Whether real Quill behaves is checked by hand in the browser.
+ */
+function makeFakeQuill() {
+  class FakeQuill {
+    constructor(container, options) {
+      this.container = container;
+      this.options = options;
+      this.calls = [];
+      this.handlers = {};
+      this.range = { index: 0, length: 0 };
+      this.formats = {};
+      this.semantic = null; // what getSemanticHTML returns (default: the root's HTML)
+      this.linkBlot = null; // [blot, offset] returned by scroll.descendant
+      container.classList.add('ql-container');
+      this.root = new Element('div');
+      this.root.className = 'ql-editor ql-blank';
+      container.appendChild(this.root);
+      this.clipboard = { convert: (arg) => { this.calls.push(['convert', arg.html]); return { html: arg.html }; } };
+      this.history = { clear: () => this.calls.push(['history.clear']) };
+      this.selection = { getRange: () => [this.range, this.range] };
+      this.scroll = { descendant: (type, index) => { this.calls.push(['descendant', type.imported, index]); return this.linkBlot || [null, -1]; } };
+      FakeQuill.instances.push(this);
+    }
+    static import(name) { return { imported: name }; }
+    on(name, fn) { (this.handlers[name] ||= []).push(fn); }
+    /** Like Quill: 'editor-change' always, the named event only when the source isn't 'silent'. */
+    emit(name, ...args) {
+      for (const fn of this.handlers['editor-change'] || []) fn(name, ...args);
+      if (args[args.length - 1] !== 'silent') for (const fn of this.handlers[name] || []) fn(...args);
+    }
+    setContents(delta, source) {
+      this.calls.push(['setContents', delta.html, source]);
+      this.root.innerHTML = delta.html;
+      this.root.classList.toggle('ql-blank', !this.root.textContent.trim());
+      this.emit('text-change', delta, {}, source);
+    }
+    getSemanticHTML() { return this.semantic ?? this.root.innerHTML; }
+    getSelection(focus) { this.calls.push(['getSelection', !!focus]); return this.range; }
+    getFormat() { return this.formats; }
+    format(...a) { this.calls.push(['format', ...a]); }
+    formatText(...a) { this.calls.push(['formatText', ...a]); }
+    insertText(...a) { this.calls.push(['insertText', ...a]); }
+    removeFormat(...a) { this.calls.push(['removeFormat', ...a]); }
+    setSelection(...a) { this.calls.push(['setSelection', ...a]); }
+    focus() { this.calls.push(['focus']); }
+  }
+  FakeQuill.instances = [];
+  return FakeQuill;
+}
+
 function load() {
   const opened = [];
   const timers = [];
@@ -188,7 +241,6 @@ function load() {
       let i = -1;
       return { get currentNode() { return nodes[i]; }, nextNode() { i++; return i < nodes.length ? nodes[i] : null; } };
     },
-    execCommand: () => true,
   };
   class DOMParser {
     parseFromString(str, mime) {
@@ -207,9 +259,10 @@ function load() {
     navigator: { clipboard: { writeText: async (t) => { clipboard.push(t); } } },
     toast: () => {},
   };
+  const Quill = makeFakeQuill();
   context.window = {
     open: (...args) => { opened.push(args); },
-    getSelection: () => ({ rangeCount: 0 }),
+    Quill,
   };
   vm.createContext(context);
   vm.runInContext(RICH, context);
@@ -232,7 +285,7 @@ function load() {
     root.append(...context.renderValues(values, q, withCopy));
     return root;
   };
-  return { RichText: context.RichText, renderValues, opened, runTimers, clipboard };
+  return { RichText: context.RichText, renderValues, opened, runTimers, clipboard, Quill };
 }
 
 function extractBlock(marker) {
@@ -347,14 +400,15 @@ test('note view: double-clicking the icon does not start editing the entry', () 
 });
 
 // ---------- Note editor ----------
-function makeEditor(html) {
+function makeEditor(html, extra = {}) {
   const env = load();
   const changes = [];
-  const ed = env.RichText.editor({ html, onChange: (h) => changes.push(h) });
+  const ed = env.RichText.editor({ html, onChange: (h) => changes.push(h), ...extra });
   const wrap = ed.el;
   const area = wrap.querySelector('.rt-area');
   const btn = wrap.querySelector('.rt-open-link');
-  return { ...env, wrap, area, btn, changes };
+  const q = env.Quill.instances[0];
+  return { ...env, ed, wrap, area, btn, changes, q };
 }
 const NOTE = '<p>See <a href="https://example.com/x">the link</a> and <a href="mailto:a@b.com">mail</a></p>';
 
@@ -446,10 +500,10 @@ test('editor: hovering plain text after a link hides the button', () => {
 });
 
 test('editor: saved HTML and plain text are the same whether or not the button was shown', () => {
-  const { RichText, area, changes } = makeEditor(NOTE);
+  const { RichText, area, changes, q } = makeEditor(NOTE);
   const before = RichText.sanitize(area.innerHTML);
   fire(area.querySelector('a'), 'mouseover');
-  fire(area, 'input', { bubbles: false });
+  q.emit('text-change', {}, {}, 'user');
   assert.strictEqual(changes.at(-1), before);
   assert.ok(!/button|open-link/i.test(before));
   assert.strictEqual(RichText.toText(before), 'See the link and mail');
@@ -459,6 +513,313 @@ test('sanitize drops <button>, so the icon could never be saved into a note', ()
   const { RichText } = load();
   const clean = RichText.sanitize('<p>a <button class="icon-btn open-link-btn" data-href="https://x.com"><svg><path d="M0 0"/></svg></button>b</p>');
   assert.strictEqual(clean, '<p>a b</p>');
+});
+
+// ---------- Note editor on Quill (issue #29) ----------
+// A v1.2.2 note with every format the stored HTML allows.
+const OLD_NOTE = '<h3>Title</h3><p><strong>b</strong> <em>i</em> <u>u</u> <s>s</s> <code>c</code> <a href="https://x.com/a">link</a><br>next</p>'
+  + '<ul><li>one<ul><li>nested</li></ul></li><li>two</li></ul><ol><li>first</li></ol><blockquote>quoted</blockquote><pre>line 1\nline 2</pre>';
+// What Quill 2.0.3's getSemanticHTML() gives for that note once it is loaded: spaces as &nbsp;,
+// <br> split into paragraphs, target/rel on links, and "\n" around code block text.
+const QUILL_OUT = '<h3>Title</h3><p><strong>b</strong>&nbsp;<em>i</em>&nbsp;<u>u</u>&nbsp;<s>s</s>&nbsp;<code>c</code>&nbsp;'
+  + '<a href="https://x.com/a" rel="noopener noreferrer" target="_blank">link</a></p><p>next</p>'
+  + '<ul><li>one<ul><li>nested</li></ul></li><li>two</li></ul><ol><li>first</li></ol><blockquote>quoted</blockquote><pre>\nline 1\nline 2\n</pre>';
+const pressed = (wrap) => Object.fromEntries(wrap.querySelectorAll('button.rt-btn')
+  .filter((b) => b.getAttribute('aria-pressed') != null).map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')]));
+const button = (wrap, label) => wrap.querySelectorAll('button.rt-btn').find((b) => b.getAttribute('aria-label') === label);
+
+test('Quill editor: built with no theme, no Quill toolbar and only the allowed formats', () => {
+  const { q, wrap, area } = makeEditor('');
+  assert.strictEqual(q.options.theme, undefined);
+  assert.strictEqual(q.options.modules.toolbar, false);
+  assert.deepStrictEqual([...q.options.formats].sort(),
+    ['blockquote', 'bold', 'code', 'code-block', 'header', 'indent', 'italic', 'link', 'list', 'strike', 'underline']);
+  assert.strictEqual(q.root, area, 'the editable element is Quill\'s root');
+  assert.ok(area.classList.contains('rt-area') && area.classList.contains('ql-editor'));
+  assert.strictEqual(area.getAttribute('role'), 'textbox');
+  assert.strictEqual(area.getAttribute('aria-label'), 'Note');
+  assert.strictEqual(q.container.parentNode, wrap);
+  assert.strictEqual(wrap.className, 'rt');
+  assert.strictEqual(wrap.children[0].className, 'rt-bar');
+});
+
+test('Quill editor: a stored note is loaded silently, as sanitized HTML, and is not reported as a change', () => {
+  const { q, RichText, changes } = makeEditor(OLD_NOTE + '<img src="x"><script>bad()</script><p onclick="x()" style="color:red">p</p>');
+  const convert = q.calls.find((c) => c[0] === 'convert');
+  assert.strictEqual(convert[1], RichText.sanitize(OLD_NOTE + '<p>p</p>'));
+  assert.ok(!/img|script|onclick|style/.test(convert[1]));
+  assert.deepStrictEqual(q.calls.find((c) => c[0] === 'setContents'), ['setContents', convert[1], 'silent']);
+  assert.ok(q.calls.some((c) => c[0] === 'history.clear'), 'undo cannot undo the load');
+  assert.deepStrictEqual(changes, [], 'opening a note does not mark it as changed');
+});
+
+test('Quill editor: every user or api change is saved as RichText.sanitize of the editor output; silent ones are not', () => {
+  const { q, RichText, changes } = makeEditor(OLD_NOTE);
+  q.emit('text-change', {}, {}, 'silent');
+  assert.deepStrictEqual(changes, []);
+  q.semantic = '<p>typed</p><img src="x.png"><script>x()</script><p style="x" class="ql-indent-1">more</p>';
+  q.emit('text-change', {}, {}, 'user');
+  assert.deepStrictEqual(changes, ['<p>typed</p><p>more</p>']);
+  assert.strictEqual(changes[0], RichText.sanitize(changes[0]));
+  q.emit('text-change', {}, {}, 'api');
+  assert.strictEqual(changes.length, 2);
+});
+
+test('Quill editor: saving an unedited note keeps its text, formats and plain text (search and copy)', () => {
+  const { q, RichText, changes } = makeEditor(OLD_NOTE);
+  q.semantic = QUILL_OUT;
+  q.emit('text-change', {}, {}, 'user');
+  const saved = changes[0];
+  assert.strictEqual(saved, RichText.sanitize(saved), 'passes sanitize unchanged');
+  assert.strictEqual(RichText.toText(saved), RichText.toText(OLD_NOTE));
+  for (const tag of ['<h3>', '<strong>', '<em>', '<u>', '<s>', '<code>', '<a href="https://x.com/a">', '<ul>', '<li>', '<ol>', '<blockquote>', '<pre>']) {
+    assert.ok(saved.includes(tag), `keeps ${tag}`);
+  }
+  assert.match(saved, /<li>one<ul><li>nested<\/li><\/ul><\/li>/, 'nested list kept');
+  assert.match(saved, /line 1\nline 2<\/pre>/, 'code block keeps its line break and gains no empty line');
+});
+
+test('Quill editor: saved HTML has no Quill-internal markup and no &nbsp; for normal spaces', () => {
+  const { q, changes } = makeEditor('');
+  q.semantic = '<ul><li data-list="checked"><span class="ql-ui" contenteditable="false"></span>a&nbsp;b</li></ul>'
+    + '<div class="ql-code-block-container" spellcheck="false"><div class="ql-code-block" data-language="plain">x</div></div>'
+    + '<pre data-language="js">\ny&nbsp;=&nbsp;1\n</pre><p class="ql-indent-2">two&nbsp;&nbsp;spaces <a href="https://a.b" target="_blank" rel="noopener">l</a></p>';
+  q.emit('text-change', {}, {}, 'user');
+  const saved = changes[0];
+  for (const bad of ['ql-', 'data-list', 'data-language', 'contenteditable', 'spellcheck', 'target', 'rel=', 'class=', '&nbsp;']) {
+    assert.ok(!saved.includes(bad), `no ${bad} in ${saved}`);
+  }
+  assert.ok(saved.includes('<li>a b</li>'));
+  assert.ok(saved.includes('y = 1</pre>'));
+  assert.ok(saved.includes('two \u00a0spaces'), 'a run of spaces keeps showing: only the extra ones are non-breaking');
+});
+
+test('Quill editor: toolbar buttons toggle the matching Quill formats', () => {
+  const cases = [
+    ['Bold (Ctrl+B)', {}, ['bold', true]], ['Bold (Ctrl+B)', { bold: true }, ['bold', false]],
+    ['Italic (Ctrl+I)', {}, ['italic', true]], ['Underline (Ctrl+U)', { underline: true }, ['underline', false]],
+    ['Strikethrough', {}, ['strike', true]],
+    ['Heading', {}, ['header', 3]], ['Heading', { header: 3 }, ['header', false]], ['Heading', { header: 1 }, ['header', 3]],
+    ['Bulleted list', {}, ['list', 'bullet']], ['Bulleted list', { list: 'bullet' }, ['list', false]], ['Bulleted list', { list: 'ordered' }, ['list', 'bullet']],
+    ['Numbered list', {}, ['list', 'ordered']], ['Numbered list', { list: 'ordered' }, ['list', false]],
+    ['Quote', {}, ['blockquote', true]], ['Quote', { blockquote: true }, ['blockquote', false]],
+    ['Inline code', {}, ['code', true]], ['Inline code', { code: true }, ['code', false]],
+    ['Code block', {}, ['code-block', true]], ['Code block', { 'code-block': true }, ['code-block', false]],
+  ];
+  for (const [label, formats, [name, value]] of cases) {
+    const { q, wrap } = makeEditor('<p>x</p>');
+    q.formats = formats;
+    const b = button(wrap, label);
+    assert.ok(fire(b, 'mousedown').defaultPrevented, 'keeps the selection');
+    fire(b, 'click');
+    assert.ok(q.calls.some((c) => c[0] === 'getSelection' && c[1]), 'focuses the editor first');
+    assert.deepStrictEqual(q.calls.filter((c) => c[0] === 'format'), [['format', name, value, 'user']], `${label} with ${JSON.stringify(formats)}`);
+  }
+});
+
+test('Quill editor: Inline code and Code block are separate buttons, next to each other', () => {
+  const { wrap } = makeEditor('');
+  const labels = wrap.querySelectorAll('button.rt-btn').map((b) => b.getAttribute('aria-label'));
+  assert.strictEqual(labels.indexOf('Code block'), labels.indexOf('Inline code') + 1);
+  assert.ok(!labels.includes('Code'));
+  assert.strictEqual(button(wrap, 'Code block').getAttribute('aria-pressed'), 'false');
+});
+
+test('Quill editor: Clear formatting removes all formats in the selection', () => {
+  const { q, wrap } = makeEditor('<p>x</p>');
+  q.range = { index: 2, length: 4 };
+  fire(button(wrap, 'Clear formatting'), 'click');
+  assert.deepStrictEqual(q.calls.filter((c) => c[0] === 'removeFormat'), [['removeFormat', 2, 4, 'user']]);
+});
+
+test('Quill editor: aria-pressed and the link button follow the formatting at the caret', () => {
+  const { q, wrap } = makeEditor('<p>x</p>');
+  const link = button(wrap, 'Link (Ctrl+K)');
+  assert.strictEqual(link.getAttribute('aria-pressed'), null, 'link shows state with a class, not aria-pressed');
+  q.formats = { bold: true, underline: true, header: 3, list: 'bullet', 'code-block': true, link: 'https://x.com' };
+  q.emit('selection-change', { index: 1, length: 0 }, null, 'user');
+  assert.deepStrictEqual(pressed(wrap), {
+    'Bold (Ctrl+B)': 'true', 'Italic (Ctrl+I)': 'false', 'Underline (Ctrl+U)': 'true', Strikethrough: 'false', Heading: 'true',
+    'Bulleted list': 'true', 'Numbered list': 'false', Quote: 'false', 'Inline code': 'false', 'Code block': 'true',
+  });
+  assert.ok(link.classList.contains('on'));
+
+  q.formats = { list: 'ordered', blockquote: true, code: true, strike: true, italic: true };
+  q.emit('text-change', {}, {}, 'user');
+  assert.deepStrictEqual(pressed(wrap), {
+    'Bold (Ctrl+B)': 'false', 'Italic (Ctrl+I)': 'true', 'Underline (Ctrl+U)': 'false', Strikethrough: 'true', Heading: 'false',
+    'Bulleted list': 'false', 'Numbered list': 'true', Quote: 'true', 'Inline code': 'true', 'Code block': 'false',
+  });
+  assert.ok(!link.classList.contains('on'));
+
+  // Leaving the editor (no selection) keeps the last state.
+  q.formats = {};
+  q.emit('selection-change', null, { index: 1, length: 0 }, 'user');
+  assert.strictEqual(button(wrap, 'Numbered list').getAttribute('aria-pressed'), 'true');
+});
+
+test('Quill editor: Ctrl+K is bound to the link dialog; B/I/U are left to Quill', async () => {
+  const asked = [];
+  const { q } = makeEditor('<p>x</p>', { askLink: async (cur) => { asked.push(cur); return null; } });
+  const { bindings } = q.options.modules.keyboard;
+  assert.strictEqual(bindings.link.key, 'k');
+  assert.strictEqual(bindings.link.shortKey, true);
+  assert.strictEqual(bindings.link.handler(), false, 'the key press is handled');
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(asked, ['']);
+  assert.ok(!('bold' in bindings) && !('italic' in bindings) && !('underline' in bindings), 'Quill\'s own Ctrl+B/I/U bindings stay');
+});
+
+async function linkWith(answer, { formats = {}, range = { index: 0, length: 0 }, blot = null, viaKey = false } = {}) {
+  const asked = [];
+  const env = makeEditor('<p>x</p>', { askLink: async (cur) => { asked.push(cur); return answer; } });
+  env.q.formats = formats;
+  env.q.range = range;
+  env.q.linkBlot = blot;
+  if (viaKey) env.q.options.modules.keyboard.bindings.link.handler();
+  else fire(button(env.wrap, 'Link (Ctrl+K)'), 'click');
+  await new Promise((r) => setImmediate(r));
+  const edits = env.q.calls.filter((c) => ['format', 'formatText', 'insertText'].includes(c[0]));
+  return { asked, edits, q: env.q };
+}
+
+test('Quill editor: the link button and Ctrl+K link the selection, with https:// / mailto: added', async () => {
+  for (const viaKey of [false, true]) {
+    let r = await linkWith('example.com/a', { range: { index: 2, length: 5 }, viaKey });
+    assert.deepStrictEqual(r.asked, ['']);
+    assert.deepStrictEqual(r.edits, [['formatText', 2, 5, 'link', 'https://example.com/a', 'user']]);
+    r = await linkWith('  me@example.com ', { range: { index: 1, length: 3 }, viaKey });
+    assert.deepStrictEqual(r.edits, [['formatText', 1, 3, 'link', 'mailto:me@example.com', 'user']]);
+    r = await linkWith('http://x.org', { range: { index: 1, length: 3 }, viaKey });
+    assert.deepStrictEqual(r.edits, [['formatText', 1, 3, 'link', 'http://x.org', 'user']]);
+  }
+});
+
+test('Quill editor: with no selection the address is inserted as linked text', async () => {
+  const { edits, q } = await linkWith('www.example.com', { range: { index: 4, length: 0 } });
+  assert.deepStrictEqual(edits, [['insertText', 4, 'www.example.com', 'link', 'https://www.example.com', 'user']]);
+  assert.deepStrictEqual(q.calls.filter((c) => c[0] === 'setSelection').at(-1), ['setSelection', 19, 0, 'silent'], 'caret after the new link');
+});
+
+test('Quill editor: editing a link at the caret covers the whole link; an empty answer removes it', async () => {
+  const blot = [{ length: () => 8 }, 3];
+  let r = await linkWith('https://new.example', { formats: { link: 'https://old.example' }, range: { index: 10, length: 0 }, blot });
+  assert.deepStrictEqual(r.asked, ['https://old.example']);
+  assert.ok(r.q.calls.some((c) => c[0] === 'descendant' && c[1] === 'formats/link' && c[2] === 10));
+  assert.deepStrictEqual(r.edits, [['formatText', 7, 8, 'link', 'https://new.example', 'user']]);
+  r = await linkWith('  ', { formats: { link: 'https://old.example' }, range: { index: 10, length: 0 }, blot });
+  assert.deepStrictEqual(r.edits, [['formatText', 7, 8, 'link', false, 'user']]);
+});
+
+test('Quill editor: cancelled or unsafe link answers change nothing', async () => {
+  for (const answer of [null, 'javascript:alert(1)', 'ftp://x.org', 'data:text/html,x', '']) {
+    const { edits } = await linkWith(answer, { range: { index: 1, length: 2 } });
+    assert.deepStrictEqual(edits, [], `answer ${answer}`);
+  }
+});
+
+test('Quill editor: Tab / Shift+Tab indent and outdent a list item wherever the caret is', () => {
+  const { q } = makeEditor('<ul><li>a</li></ul>');
+  const { indent, outdent } = q.options.modules.keyboard.bindings;
+  assert.strictEqual(indent.key, 'Tab');
+  assert.strictEqual(outdent.key, 'Tab');
+  assert.strictEqual(outdent.shiftKey, true);
+  assert.deepStrictEqual([...indent.format], ['blockquote', 'indent', 'list'], 'same shape as Quill\'s default, so it replaces it');
+  const mid = { collapsed: true, offset: 3, format: { list: 'bullet' } };
+  assert.strictEqual(indent.handler({}, mid), false);
+  assert.strictEqual(outdent.handler({}, mid), false);
+  assert.deepStrictEqual(q.calls.filter((c) => c[0] === 'format'), [['format', 'indent', '+1', 'user'], ['format', 'indent', '-1', 'user']]);
+  // Outside a list, a Tab in the middle of a line is left to Quill (inserts a tab).
+  assert.strictEqual(indent.handler({}, { collapsed: true, offset: 3, format: { blockquote: true } }), true);
+  assert.strictEqual(q.calls.filter((c) => c[0] === 'format').length, 2);
+});
+
+test('Quill editor: pasted or dropped files are ignored (no images in notes)', () => {
+  const { q } = makeEditor('');
+  assert.strictEqual(typeof q.options.modules.uploader.handler, 'function');
+  assert.strictEqual(q.options.modules.uploader.handler(), undefined);
+});
+
+test('Quill editor: the placeholder shows while Quill reports the editor blank', () => {
+  let { q, area } = makeEditor('', { placeholder: 'Paste or write anything…' });
+  assert.strictEqual(area.dataset.placeholder, 'Paste or write anything…');
+  assert.ok(area.classList.contains('is-empty'));
+  area.classList.remove('ql-blank');
+  q.emit('text-change', {}, {}, 'user');
+  assert.ok(!area.classList.contains('is-empty'));
+  area.classList.add('ql-blank');
+  q.emit('text-change', {}, {}, 'user');
+  assert.ok(area.classList.contains('is-empty'));
+  ({ area } = makeEditor('<p>text</p>'));
+  assert.ok(!area.classList.contains('is-empty'));
+  assert.strictEqual(area.dataset.placeholder, 'Write a note…');
+});
+
+test('Quill editor: focus() focuses Quill', () => {
+  const { q, ed } = makeEditor('');
+  ed.focus();
+  assert.deepStrictEqual(q.calls.at(-1), ['focus']);
+});
+
+test('richtext.js no longer uses execCommand or hand-made zero-width-space code', () => {
+  assert.ok(!/execCommand|queryCommandState|formatBlock/.test(RICH));
+  assert.ok(!/ZW =|'\\u200b';/.test(RICH));
+});
+
+// ---------- Bundled Quill files ----------
+const PUBLIC = path.join(ROOT, 'public');
+const INDEX = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+
+test('Quill 2 is bundled at the top level of public/ with its licence', () => {
+  for (const f of ['quill.js', 'quill.core.css', 'QUILL-LICENSE.txt', 'quill.js.LICENSE.txt']) {
+    assert.ok(fs.statSync(path.join(PUBLIC, f)).isFile(), `public/${f}`);
+  }
+  const js = fs.readFileSync(path.join(PUBLIC, 'quill.js'), 'utf8');
+  assert.match(js, /For license information please see quill\.js\.LICENSE\.txt/);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'quill.js.LICENSE.txt'), 'utf8'), /Quill Editor v2\.0\.(\d+)/);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'quill.core.css'), 'utf8'), /Quill Editor v2\.0\.3/);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'QUILL-LICENSE.txt'), 'utf8'), /Redistribution and use in source and binary forms/);
+  // No theme CSS (snow/bubble): the app's own toolbar and styles are used.
+  assert.ok(!fs.existsSync(path.join(PUBLIC, 'quill.snow.css')) && !fs.existsSync(path.join(PUBLIC, 'quill.bubble.css')));
+});
+
+test('index.html loads Quill before richtext.js, and its CSS before styles.css', () => {
+  const at = (s) => { const i = INDEX.indexOf(s); assert.ok(i !== -1, s); return i; };
+  assert.ok(at('<script src="quill.js"></script>') < at('<script src="richtext.js"></script>'));
+  assert.ok(at('<script src="richtext.js"></script>') < at('<script src="app.js"></script>'));
+  assert.ok(at('<link rel="stylesheet" href="quill.core.css" />') < at('<link rel="stylesheet" href="styles.css" />'));
+  assert.ok(!/https?:\/\//.test(INDEX.replace(/xmlns="[^"]*"/g, '')), 'no CDN or other network resources');
+});
+
+test('the Content-Security-Policy is unchanged (no inline scripts or styles, no other origins)', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  assert.ok(server.includes(`'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"`));
+});
+
+test('no npm dependencies; release zips include the Quill files', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.deepStrictEqual(Object.keys(pkg.dependencies || {}), []);
+  const { collectFiles } = require('../scripts/release.js');
+  const names = collectFiles(ROOT).map((f) => f.name);
+  for (const f of ['public/quill.js', 'public/quill.core.css', 'public/QUILL-LICENSE.txt']) assert.ok(names.includes(f), f);
+});
+
+test('CSS: Quill\'s core styles are overridden to keep the editor\'s look', () => {
+  assert.match(CSS, /\.rt \.ql-container \{[^}]*font: inherit;/);
+  assert.match(CSS, /\.rt-area\.ql-editor \{[^}]*padding: 9px 11px;[^}]*line-height: 1\.55;/);
+  assert.match(CSS, /\.rt-area \.ql-code-block-container \{[^}]*font-family: var\(--mono\);[^}]*white-space: pre-wrap;/);
+  assert.match(CSS, /\.rt-area\.ql-editor li\.ql-indent-1 \{/);
+  // The notepad size rule and the hidden-value blur still target the editable element, and come later.
+  assert.ok(CSS.indexOf('.notepad-editor .rt-area {') > CSS.indexOf('.rt-area.ql-editor {'));
+  assert.match(CSS, /\.ed-row\.is-hidden [^{]*\.rt-area \{ color: transparent;/);
+  assert.match(CSS, /\.rt-area\.is-empty::before \{ content: attr\(data-placeholder\);/);
+});
+
+test('README describes the Quill editor, quote and code block, and credits Quill\'s licence', () => {
+  assert.match(README, /inline code, code block and links/);
+  assert.match(README, /\*\*Quote\*\* and \*\*Code block\*\* work on whole lines/);
+  assert.match(README, /BSD 3-Clause/);
+  assert.match(README, /note editor library is bundled/);
 });
 
 // ---------- Key/Value and Text values ----------
